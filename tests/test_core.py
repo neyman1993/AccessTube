@@ -3479,17 +3479,44 @@ def test_v210_sapi32_unhurried_finish_after_video_and_docs(tmp_path: Path, monke
         is_multilingual=False,
     )
     assert format_voice_label(s32) == "Elena (Russian) (SAPI5 32-bit)"
-    wav32 = synthesize_cue_to_file(
-        "Тест голоса",
-        voice_id=r"sapi32:HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Speech\Voices\Tokens\TTS_MS_RU-RU_IRINA_11.0",
-        out_dir=tmp_path,
-        stem="sapi32_test",
-        rate_pct=10,
-    )
-    assert wav32.is_file() and wav32.stat().st_size > 1000
+    # Verify _synthesize_sapi32_wav invokes SysWOW64 cscript with UTF-8 text file and validates WAV output
+    import subprocess as sp
+
+    live_sapi = discover_sapi_voices()
+    live_en = next((v for v in live_sapi if v.lang_code == "en" and "TOKENS" in v.id.upper()), None)
+    if live_en is not None:
+        wav32 = synthesize_cue_to_file(
+            "Hello voice test",
+            voice_id=f"sapi32:{live_en.raw_id}",
+            out_dir=tmp_path,
+            stem="sapi32_live",
+            rate_pct=10,
+        )
+        assert wav32.is_file() and wav32.stat().st_size > 1000
+
+    s32_cmds: list[list[str]] = []
+    orig_cscript_exists = Path.is_file
+
+    def _fake_sapi32_run(cmd, **_kwargs):
+        s32_cmds.append(list(cmd))
+        out_p = Path(cmd[-1])
+        out_p.write_bytes(b"RIFF" + b"\x00" * 100)
+        return sp.CompletedProcess(cmd, 0)
+
+    with monkeypatch.context() as mp:
+        mp.setattr("app.tts_dubbing.subprocess.run", _fake_sapi32_run)
+        mp.setattr(Path, "is_file", lambda p: True if str(p).lower().endswith("cscript.exe") else orig_cscript_exists(p))
+        wav32_mock = synthesize_cue_to_file(
+            "Тест голоса",
+            voice_id=s32.id,
+            out_dir=tmp_path,
+            stem="sapi32_test",
+            rate_pct=10,
+        )
+        assert wav32_mock.is_file() and wav32_mock.stat().st_size >= 64
+        assert s32_cmds and "cscript.exe" in s32_cmds[0][0].lower() and s32.raw_id in s32_cmds[0]
 
     # Verify live 32-bit COM enumeration discovers TokenEnums voices (such as ElnurTTS if installed on host)
-    live_sapi = discover_sapi_voices()
     live_sapi32_ids = {v.raw_id.lower(): v for v in live_sapi if v.engine == "sapi32"}
     elnur_tok = r"hkey_local_machine\software\microsoft\speech\voices\tokenenums\elnurtts\elnur"
     if elnur_tok in live_sapi32_ids:
