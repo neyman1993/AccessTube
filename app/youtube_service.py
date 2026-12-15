@@ -146,6 +146,7 @@ class YouTubeService:
             "Accept-Encoding": "gzip, deflate",
         })
         self._search_state: dict[tuple[str, str, int], tuple[list[VideoItem], str | None]] = {}
+        self._subtitle_info_cache: dict[str, dict[str, Any]] = {}
 
     def _build_base_opts(self) -> dict[str, Any]:
         opts: dict[str, Any] = {
@@ -1091,6 +1092,46 @@ class YouTubeService:
             has_more = len(window) > page_size
             return window[:page_size], has_more
         return window, False
+
+    def fetch_ytm_related_paged(
+        self,
+        video_id: str,
+        start: int = 1,
+        limit: int | None = None,
+        auth_client: Any | None = None,
+    ) -> tuple[list[VideoItem], bool]:
+        """Fetch YouTube Music's dedicated Related tab (MPTRt_...) distinct from Mix/Radio."""
+        from app.innertube_client import _iter_dicts
+
+        vid = extract_video_id(video_id)
+        if not vid:
+            return [], False
+        page_size = self._resolve_page_limit(limit)
+        data = self._post_ytm("next", {"videoId": vid, "isAudioOnly": True}, auth_client=auth_client)
+        rel_browse_id = ""
+        for d in _iter_dicts(data):
+            tr = d.get("tabRenderer")
+            if not isinstance(tr, dict):
+                continue
+            ep = (tr.get("endpoint") or {}).get("browseEndpoint") or {}
+            bid = str(ep.get("browseId") or "")
+            page_type = str(
+                ((ep.get("browseEndpointContextSupportedConfigs") or {}).get("browseEndpointContextMusicConfig") or {}).get(
+                    "pageType"
+                )
+                or ""
+            )
+            if page_type == "MUSIC_PAGE_TYPE_TRACK_RELATED" or bid.startswith("MPTRt_"):
+                rel_browse_id = bid
+                break
+        if not rel_browse_id:
+            return [], False
+        return self._fetch_ytm_browse_single(
+            rel_browse_id,
+            start=start,
+            page_size=page_size,
+            auth_client=auth_client,
+        )
 
     def fetch_ytm_moods_categories(
         self,
@@ -2344,6 +2385,273 @@ class YouTubeService:
         _flush()
         return rows
 
+    def fetch_timed_subtitles_for_dub(
+        self,
+        url: str,
+        target_lang: str,
+        on_stage: Callable[[str], None] | None = None,
+    ) -> list[dict[str, Any]]:
+        """Fetch timed subtitle cues [{start, end, text}] and translate into target_lang if needed."""
+        merged, needs_tr, tgt = self.fetch_raw_timed_subtitles(url, target_lang, on_stage=on_stage)
+        if merged and needs_tr:
+            if on_stage:
+                on_stage("translating")
+            self._translate_cues_batch(merged, tgt)
+        return merged
+
+    def fetch_raw_timed_subtitles(
+        self,
+        url: str,
+        target_lang: str,
+        on_stage: Callable[[str], None] | None = None,
+    ) -> tuple[list[dict[str, Any]], bool, str]:
+        """Fetch timed subtitle cues using cached stream subtitle metadata when available.
+
+        Returns (cues, needs_translation, normalized_target_lang).
+        """
+        import html
+        import json as _json
+        import requests
+
+        if on_stage:
+            on_stage("loading_subtitles")
+        vid = extract_video_id(url) or ""
+        info = self._subtitle_info_cache.get(url) or (self._subtitle_info_cache.get(vid) if vid else None)
+        if info is None:
+            opts = self._build_base_opts()
+            opts["skip_download"] = True
+            info = self._extract_info_fast_then_full(url, opts)
+            self._cache_subtitle_info(url, info)
+        subs_manual = info.get("subtitles") or {}
+        subs_auto = info.get("automatic_captions") or {}
+
+        tgt = (target_lang or "en").strip().lower()
+        tgt_base = tgt.split("-")[0]
+
+        def _pick_fmt(fmt_list: list[dict[str, Any]] | None) -> dict[str, Any] | None:
+            if not isinstance(fmt_list, list):
+                return None
+            return (
+                next((f for f in fmt_list if f.get("ext") == "json3" and f.get("url")), None)
+                or next((f for f in fmt_list if f.get("ext") in ("vtt", "srt") and f.get("url")), None)
+                or next((f for f in fmt_list if f.get("url")), None)
+            )
+
+        chosen_fmt: dict[str, Any] | None = None
+        source_lang = ""
+        already_target = False
+
+        # 1. Manual subtitle directly matching target language
+        for lang_code, fmt_list in subs_manual.items():
+            lc = str(lang_code).lower()
+            if lc == tgt or lc.split("-")[0] == tgt_base:
+                chosen_fmt = _pick_fmt(fmt_list)
+                if chosen_fmt:
+                    source_lang = str(lang_code)
+                    already_target = True
+                    break
+
+        # 2. Any manual subtitle (prefer English / original)
+        if chosen_fmt is None and subs_manual:
+            preferred = [k for k in subs_manual if str(k).lower().startswith("en")] + list(subs_manual.keys())
+            for k in preferred:
+                chosen_fmt = _pick_fmt(subs_manual.get(k))
+                if chosen_fmt:
+                    source_lang = str(k)
+                    break
+
+        # 3. Original (non-translated) automatic caption track (does not contain &tlang=)
+        if chosen_fmt is None and subs_auto:
+            cand_keys = [k for k in subs_auto if "-orig" in str(k).lower()] + [k for k in subs_auto if str(k).lower().startswith("en")] + list(subs_auto.keys())
+            for k in cand_keys:
+                cand = _pick_fmt(subs_auto.get(k))
+                if cand and "tlang=" not in str(cand.get("url") or ""):
+                    chosen_fmt = cand
+                    source_lang = str(k).replace("-orig", "")
+                    break
+            if chosen_fmt is None:
+                # Last resort: matching target or first available
+                for k, fmt_list in subs_auto.items():
+                    if str(k).lower().split("-")[0] == tgt_base:
+                        chosen_fmt = _pick_fmt(fmt_list)
+                        if chosen_fmt:
+                            source_lang = str(k)
+                            already_target = True
+                            break
+
+        if not chosen_fmt or not chosen_fmt.get("url"):
+            return []
+
+        resp = requests.get(str(chosen_fmt["url"]), headers={"User-Agent": "Mozilla/5.0"}, timeout=15)
+        resp.raise_for_status()
+        raw = resp.text
+        ext = str(chosen_fmt.get("ext") or "").lower()
+
+        raw_cues: list[dict[str, Any]] = []
+        if ext == "json3" or raw.lstrip().startswith("{"):
+            data = _json.loads(raw)
+            events = data.get("events") or []
+            for idx, ev in enumerate(events):
+                segs = ev.get("segs") or []
+                txt = "".join(str(s.get("utf8") or "") for s in segs)
+                txt = re.sub(r"\s+", " ", html.unescape(txt)).strip()
+                if not txt:
+                    continue
+                t0 = max(0.0, float(ev.get("tStartMs") or 0) / 1000.0)
+                dur = float(ev.get("dDurationMs") or 0) / 1000.0
+                if dur <= 0.1 and idx + 1 < len(events):
+                    nxt_ms = float(events[idx + 1].get("tStartMs") or 0) / 1000.0
+                    dur = max(1.5, min(6.0, nxt_ms - t0))
+                if dur <= 0.1:
+                    dur = 2.5
+                raw_cues.append({"start": t0, "end": t0 + dur, "text": txt})
+        else:
+            def _to_sec(h: int, m: int, s: int, ms: int) -> float:
+                return h * 3600 + m * 60 + s + ms / 1000.0
+
+            cur_s: float | None = None
+            cur_e: float | None = None
+            buf: list[str] = []
+
+            def _flush_cue() -> None:
+                nonlocal cur_s, cur_e
+                if cur_s is None or not buf:
+                    buf.clear()
+                    return
+                txt = re.sub(r"<[^>]+>", "", " ".join(buf))
+                txt = re.sub(r"\s+", " ", html.unescape(txt)).strip()
+                buf.clear()
+                if txt:
+                    raw_cues.append({"start": cur_s, "end": cur_e if cur_e and cur_e > cur_s else cur_s + 2.5, "text": txt})
+
+            for raw_line in raw.splitlines():
+                line = raw_line.strip()
+                if not line:
+                    _flush_cue()
+                    continue
+                if line.startswith(("WEBVTT", "Kind:", "Language:", "NOTE")) or re.fullmatch(r"\d+", line):
+                    continue
+                tm = re.match(
+                    r"^(?:(\d+):)?(\d{2}):(\d{2})[.,](\d{3})\s*-->\s*(?:(\d+):)?(\d{2}):(\d{2})[.,](\d{3})",
+                    line,
+                )
+                if tm:
+                    _flush_cue()
+                    cur_s = _to_sec(int(tm.group(1) or 0), int(tm.group(2)), int(tm.group(3)), int(tm.group(4)))
+                    cur_e = _to_sec(int(tm.group(5) or 0), int(tm.group(6)), int(tm.group(7)), int(tm.group(8)))
+                    continue
+                buf.append(line)
+            _flush_cue()
+
+        # Deduplicate rolling-window captions (YouTube ASR repeats partial suffixes across cues)
+        cleaned: list[dict[str, Any]] = []
+        for cue in raw_cues:
+            t = cue["text"].strip()
+            if not t or re.fullmatch(r"[\[\(♪♫\s\.\!\?\]\)]+", t):
+                continue
+            if cleaned:
+                prev = cleaned[-1]
+                pt = prev["text"]
+                if t == pt:
+                    prev["end"] = max(prev["end"], cue["end"])
+                    continue
+                if t.startswith(pt) and len(t) > len(pt) and cue["start"] <= prev["end"] + 0.5:
+                    prev["text"] = t
+                    prev["end"] = max(prev["end"], cue["end"])
+                    continue
+                if pt.endswith(t) and cue["start"] <= prev["end"] + 0.3:
+                    continue
+                # Clamp overlapping previous cue end
+                if prev["end"] > cue["start"]:
+                    prev["end"] = cue["start"]
+            cleaned.append(cue)
+
+        # Merge very short adjacent ASR fragments (< 1.4s and < 4 words) when gap < 0.35s for fluent speech
+        merged: list[dict[str, Any]] = []
+        for cue in cleaned:
+            if (
+                merged
+                and (cue["start"] - merged[-1]["end"]) < 0.35
+                and len(merged[-1]["text"].split()) <= 5
+                and (merged[-1]["end"] - merged[-1]["start"]) < 2.2
+                and not merged[-1]["text"].endswith((".", "!", "?", ":", ";"))
+            ):
+                merged[-1]["text"] = f"{merged[-1]['text']} {cue['text']}".strip()
+                merged[-1]["end"] = max(merged[-1]["end"], cue["end"])
+            else:
+                merged.append(cue)
+
+        src_base = source_lang.split("-")[0].lower()
+        needs_tr = bool(merged and not already_target and src_base != tgt_base)
+        return merged, needs_tr, tgt
+
+    def _cache_subtitle_info(self, url: str, info: dict[str, Any] | None) -> None:
+        if not isinstance(info, dict):
+            return
+        entry = {
+            "subtitles": info.get("subtitles") or {},
+            "automatic_captions": info.get("automatic_captions") or {},
+        }
+        if len(self._subtitle_info_cache) > 12:
+            self._subtitle_info_cache.clear()
+        self._subtitle_info_cache[url] = entry
+        vid = extract_video_id(url)
+        if vid:
+            self._subtitle_info_cache[vid] = entry
+
+    @staticmethod
+    def translate_cue_texts(texts: list[str], target_lang: str) -> list[str]:
+        """Translate a list of cue strings into target_lang preserving 1:1 line mapping."""
+        if not texts:
+            return []
+        import requests
+
+        tl_map = {"zh-cn": "zh-CN", "zh-tw": "zh-TW", "iw": "iw", "he": "iw"}
+        tl = tl_map.get((target_lang or "en").lower(), target_lang or "en")
+
+        def _req(batch: list[str]) -> list[str] | None:
+            payload = "\n".join(t.replace("\n", " ").strip() for t in batch)
+            r = requests.get(
+                "https://translate.googleapis.com/translate_a/single",
+                params={"client": "gtx", "sl": "auto", "tl": tl, "dt": "t", "q": payload},
+                headers={"User-Agent": "Mozilla/5.0"},
+                timeout=15,
+            )
+            r.raise_for_status()
+            data = r.json()
+            combined = "".join(seg[0] for seg in (data[0] or []) if seg and seg[0])
+            lines = [ln.strip() for ln in combined.split("\n")]
+            return lines if len(lines) == len(batch) else None
+
+        res = list(texts)
+        try:
+            tr = _req(texts)
+            if tr is not None:
+                return [t if t else orig for orig, t in zip(texts, tr)]
+        except Exception:
+            pass
+        for idx, orig in enumerate(texts):
+            try:
+                one = _req([orig])
+                if one and one[0]:
+                    res[idx] = one[0]
+            except Exception:
+                pass
+        return res
+
+    @staticmethod
+    def _translate_cues_batch(cues: list[dict[str, Any]], target_lang: str) -> None:
+        """Translate cue texts in batches using Google Translate gtx endpoint while keeping 1:1 cue count."""
+        batch_size = 24
+        idx = 0
+        while idx < len(cues):
+            sub = cues[idx : idx + batch_size]
+            tr = YouTubeService.translate_cue_texts([c["text"] for c in sub], target_lang)
+            for c, txt in zip(sub, tr):
+                if txt:
+                    c["text"] = txt
+            idx += batch_size
+
     def _extract_info_fast_then_full(self, url: str, base_opts: dict[str, Any]) -> dict[str, Any]:
         fast_opts = dict(base_opts)
         fast_opts.pop("cookiefile", None)
@@ -2439,6 +2747,7 @@ class YouTubeService:
         full_opts["format"] = fmt_selector
 
         info = self._extract_info_fast_then_full(url, full_opts)
+        self._cache_subtitle_info(url, info)
 
         title = str(info.get("title") or "")
         headers: dict[str, str] = {}

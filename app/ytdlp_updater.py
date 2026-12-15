@@ -247,8 +247,24 @@ def install_update(
     return dest_pkg
 
 
+def _unwrap_urllib3_percent_re() -> None:
+    """Restore raw re.Pattern if yt_dlp previously wrapped urllib3's _PERCENT_RE."""
+    try:
+        import urllib3.util.url as _u3_url
+
+        for attr in ("_PERCENT_RE", "PERCENT_RE"):
+            cur = getattr(_u3_url, attr, None)
+            while cur is not None and hasattr(cur, "re"):
+                cur = getattr(cur, "re")
+            if cur is not None:
+                setattr(_u3_url, attr, cur)
+    except Exception:
+        pass
+
+
 def reload_ytdlp() -> tuple[str, str]:
     """Hot-reload yt_dlp in-process from YTDLP_EXT_DIR so no restart is needed."""
+    _unwrap_urllib3_percent_re()
     ext_init = YTDLP_EXT_DIR / "yt_dlp" / "__init__.py"
     if ext_init.is_file():
         ext_str = str(YTDLP_EXT_DIR)

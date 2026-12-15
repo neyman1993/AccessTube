@@ -4,6 +4,7 @@ import copy
 import os
 import threading
 import webbrowser
+from pathlib import Path
 from typing import Any
 
 import wx
@@ -22,6 +23,16 @@ from app.hotkeys import ACTION_ORDER, GLOBAL_HOTKEY_ORDER, format_shortcut_displ
 from app.i18n import _, i18n
 from app.paths import DATA_DIR, resolve_download_folder
 from app.theme import apply_theme, set_active_theme_mode
+from app.tts_dubbing import (
+    TTS_TRANSLATION_LANGUAGES,
+    TtsVoice,
+    discover_voices,
+    format_voice_label,
+    get_sample_text_for_voice,
+    group_voices_by_language,
+    play_audio_clip_blocking,
+    synthesize_cue_to_file,
+)
 from app.ui.details_dialogs import (
     EQ_PRESET_CODES,
     AppUpdateDialog,
@@ -141,6 +152,7 @@ class SettingsDialog(wx.Dialog):
         self._build_accessibility_tab()
         self._build_downloads_tab()
         self._build_playback_tab()
+        self._build_tts_tab()
         self._build_updates_tab()
         self._build_hotkeys_tab()
 
@@ -981,6 +993,254 @@ class SettingsDialog(wx.Dialog):
             wx.MessageBox(msg, _("settings.engines_box"), wx.OK | (wx.ICON_WARNING if errs and not installed else wx.ICON_INFORMATION), self)
 
     # ------------------------------------------------------------------
+    # Tab: Synchronized Subtitle Voiceover (TTS)
+    # ------------------------------------------------------------------
+
+    def _build_tts_tab(self) -> None:
+        page = wx.Panel(self.notebook)
+        vbox = wx.BoxSizer(wx.VERTICAL)
+        tts_cfg = dict(self.config.get("tts_dub", default={}) or {})
+
+        self.tts_auto_enable_cb = wx.CheckBox(page, label=_("settings.tts_auto_enable"))
+        self.tts_auto_enable_cb.SetValue(bool(tts_cfg.get("auto_enable", False)))
+        vbox.Add(self.tts_auto_enable_cb, 0, wx.LEFT | wx.TOP | wx.RIGHT, 12)
+
+        self.tts_show_status_cb = wx.CheckBox(page, label=_("settings.tts_show_status"))
+        self.tts_show_status_cb.SetValue(bool(tts_cfg.get("show_status_window", False)))
+        vbox.Add(self.tts_show_status_cb, 0, wx.LEFT | wx.TOP | wx.RIGHT, 8)
+
+        grid = wx.FlexGridSizer(cols=2, vgap=10, hgap=12)
+        grid.AddGrowableCol(1, 1)
+
+        # 1. Target translation language: strictly az -> tr -> ru first, then all languages
+        grid.Add(wx.StaticText(page, label=_("settings.tts_target_lang")), 0, wx.ALIGN_CENTER_VERTICAL)
+        lang_labels = [f"{name} ({code})" for code, name in TTS_TRANSLATION_LANGUAGES]
+        self.tts_lang_choice = wx.Choice(page, choices=lang_labels)
+        cur_lang = str(tts_cfg.get("target_lang") or "az").strip()
+        lang_idx = next((i for i, (code, _nm) in enumerate(TTS_TRANSLATION_LANGUAGES) if code.lower() == cur_lang.lower()), 0)
+        self.tts_lang_choice.SetSelection(lang_idx)
+        grid.Add(self.tts_lang_choice, 0, wx.EXPAND)
+
+        # 2. Voice Engine: ONLY 2 choices (Microsoft Neural OR Windows SAPI5 / OneCore)
+        grid.Add(wx.StaticText(page, label=_("settings.tts_engine_filter")), 0, wx.ALIGN_CENTER_VERTICAL)
+        self._tts_engine_modes = [
+            ("edge", "settings.tts_engine.edge"),
+            ("sapi", "settings.tts_engine.sapi"),
+        ]
+        self.tts_engine_choice = wx.Choice(page, choices=[_(k) for _c, k in self._tts_engine_modes])
+        cur_eng = str(tts_cfg.get("engine_filter") or "edge").lower()
+        if cur_eng not in ("edge", "sapi"):
+            cur_eng = "sapi" if str(tts_cfg.get("voice_id") or "").startswith(("sapi5:", "sapi32:", "onecore:")) else "edge"
+        eng_idx = next((i for i, (c, _k) in enumerate(self._tts_engine_modes) if c == cur_eng), 0)
+        self.tts_engine_choice.SetSelection(eng_idx)
+        grid.Add(self.tts_engine_choice, 0, wx.EXPAND)
+
+        # 3. Voice Language (Edge: Multilingual ONLY at top -> az -> tr -> ru -> others; SAPI5: installed languages)
+        self.tts_voice_lang_lbl = wx.StaticText(page, label=_("settings.tts_voice_lang"))
+        grid.Add(self.tts_voice_lang_lbl, 0, wx.ALIGN_CENTER_VERTICAL)
+        self.tts_voice_lang_choice = wx.Choice(page, choices=[])
+        grid.Add(self.tts_voice_lang_choice, 0, wx.EXPAND)
+
+        # 4. Filtered Voice list (only voices belonging to the selected Engine + Voice Language)
+        grid.Add(wx.StaticText(page, label=_("settings.tts_voice")), 0, wx.ALIGN_CENTER_VERTICAL)
+        voice_row = wx.BoxSizer(wx.HORIZONTAL)
+        self.tts_voice_choice = wx.Choice(page, choices=[])
+        self.tts_refresh_btn = wx.Button(page, label=_("settings.tts_refresh_voices"))
+        self.tts_test_btn = wx.Button(page, label=_("settings.tts_test_voice"))
+        voice_row.Add(self.tts_voice_choice, 1, wx.RIGHT, 6)
+        voice_row.Add(self.tts_refresh_btn, 0, wx.RIGHT, 6)
+        voice_row.Add(self.tts_test_btn, 0)
+        grid.Add(voice_row, 0, wx.EXPAND)
+
+        # 5. Rate (-50..+100%)
+        grid.Add(wx.StaticText(page, label=_("settings.tts_rate")), 0, wx.ALIGN_CENTER_VERTICAL)
+        self.tts_rate_spin = wx.SpinCtrl(page, min=-50, max=100, initial=int(tts_cfg.get("rate", 10) or 0))
+        grid.Add(self.tts_rate_spin, 0, wx.EXPAND)
+
+        # 6. Voice volume (10..150%)
+        grid.Add(wx.StaticText(page, label=_("settings.tts_volume")), 0, wx.ALIGN_CENTER_VERTICAL)
+        self.tts_vol_spin = wx.SpinCtrl(page, min=10, max=150, initial=int(tts_cfg.get("volume", 100) or 100))
+        grid.Add(self.tts_vol_spin, 0, wx.EXPAND)
+
+        # 7. Constant video volume during voiceover session (0..100%)
+        grid.Add(wx.StaticText(page, label=_("settings.tts_duck_volume")), 0, wx.ALIGN_CENTER_VERTICAL)
+        raw_duck = tts_cfg.get("duck_volume", 30)
+        duck_init = max(0, min(100, int(30 if raw_duck is None else raw_duck)))
+        self.tts_duck_spin = wx.SpinCtrl(page, min=0, max=100, initial=duck_init)
+        grid.Add(self.tts_duck_spin, 0, wx.EXPAND)
+
+        vbox.Add(grid, 0, wx.ALL | wx.EXPAND, 12)
+
+        self.tts_auto_fit_cb = wx.CheckBox(page, label=_("settings.tts_auto_fit"))
+        self.tts_auto_fit_cb.SetValue(bool(tts_cfg.get("auto_fit", True)))
+        vbox.Add(self.tts_auto_fit_cb, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
+
+        self.tts_hint_lbl = wx.StaticText(page, label="")
+        vbox.Add(self.tts_hint_lbl, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 12)
+
+        self._tts_page = page
+        self._tts_all_engine_voices: list[TtsVoice] = []
+        self._tts_voice_lang_codes: list[tuple[str, str]] = []
+        self._tts_grouped_voices: dict[str, list[TtsVoice]] = {}
+        self._tts_voices: list[TtsVoice] = []
+        self._selected_tts_voice_lang: str = str(tts_cfg.get("voice_lang") or "multilingual").lower()
+        self._selected_tts_voice_id: str = str(tts_cfg.get("voice_id") or "edge:en-US-AvaMultilingualNeural")
+        self._populate_tts_voices(force_refresh=False)
+
+        self.tts_engine_choice.Bind(wx.EVT_CHOICE, lambda _e: self._on_tts_engine_changed())
+        self.tts_voice_lang_choice.Bind(wx.EVT_CHOICE, lambda _e: self._on_tts_voice_lang_changed())
+        self.tts_voice_choice.Bind(wx.EVT_CHOICE, lambda _e: self._on_tts_voice_selected())
+        self.tts_refresh_btn.Bind(wx.EVT_BUTTON, lambda _e: self._refresh_tts_voices_async())
+        self.tts_test_btn.Bind(wx.EVT_BUTTON, lambda _e: self._test_selected_tts_voice())
+        self.tts_test_btn.Bind(
+            wx.EVT_CHAR_HOOK,
+            lambda e: self._test_selected_tts_voice() if e.GetKeyCode() in (wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER) else e.Skip(),
+        )
+        self.tts_refresh_btn.Bind(
+            wx.EVT_CHAR_HOOK,
+            lambda e: self._refresh_tts_voices_async() if e.GetKeyCode() in (wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER) else e.Skip(),
+        )
+
+        page.SetSizer(vbox)
+        self.notebook.AddPage(page, _("settings.tab.tts_dub"))
+
+    def _current_tts_engine_filter(self) -> str:
+        idx = self.tts_engine_choice.GetSelection()
+        if 0 <= idx < len(self._tts_engine_modes):
+            return self._tts_engine_modes[idx][0]
+        return "edge"
+
+    def _sync_tts_engine_controls(self) -> None:
+        is_edge = self._current_tts_engine_filter() == "edge"
+        self.tts_refresh_btn.Show(is_edge)
+        self.tts_refresh_btn.Enable(is_edge)
+        self.tts_hint_lbl.SetLabel(_("settings.tts_hint_edge") if is_edge else _("settings.tts_hint_sapi"))
+
+    def _apply_tts_voice_groups(self, voices: list[TtsVoice]) -> None:
+        self._tts_all_engine_voices = voices
+        self._sync_tts_engine_controls()
+        lang_choices, grouped = group_voices_by_language(
+            voices,
+            multilingual_label=_("tts_dub.group_multilingual"),
+        )
+        self._tts_voice_lang_codes = lang_choices
+        self._tts_grouped_voices = grouped
+        self.tts_voice_lang_choice.Set([lbl for _c, lbl in lang_choices])
+
+        if not lang_choices:
+            self._tts_voices = []
+            self.tts_voice_choice.Set([])
+            return
+
+        # Match saved voice's language group first, else saved _selected_tts_voice_lang, else index 0
+        matched_v = next((v for v in voices if v.id == self._selected_tts_voice_id), None)
+        pref_lang = (
+            ("multilingual" if matched_v.is_multilingual else (matched_v.lang_code or "other").lower())
+            if matched_v is not None
+            else self._selected_tts_voice_lang
+        )
+        lang_idx = next((i for i, (c, _lbl) in enumerate(lang_choices) if c == pref_lang), 0)
+        self.tts_voice_lang_choice.SetSelection(lang_idx)
+        self._selected_tts_voice_lang = lang_choices[lang_idx][0]
+        self._populate_voices_for_selected_lang()
+
+    def _populate_voices_for_selected_lang(self) -> None:
+        code = self._selected_tts_voice_lang
+        sub = list(self._tts_grouped_voices.get(code, []))
+        self._tts_voices = sub
+        multi_tag = _("tts_dub.group_multilingual")
+        self.tts_voice_choice.Set([format_voice_label(v, multilingual_tag=multi_tag) for v in sub])
+        if sub:
+            idx = next((i for i, v in enumerate(sub) if v.id == self._selected_tts_voice_id), 0)
+            self.tts_voice_choice.SetSelection(idx)
+            self._selected_tts_voice_id = sub[idx].id
+
+    def _populate_tts_voices(self, force_refresh: bool = False) -> None:
+        eng = self._current_tts_engine_filter()
+        voices = discover_voices(engine_filter=eng, force_refresh_edge=force_refresh)
+        self._apply_tts_voice_groups(voices)
+
+    def _on_tts_engine_changed(self) -> None:
+        self._populate_tts_voices(force_refresh=False)
+        self._tts_page.Layout()
+
+    def _on_tts_voice_lang_changed(self) -> None:
+        idx = self.tts_voice_lang_choice.GetSelection()
+        if 0 <= idx < len(self._tts_voice_lang_codes):
+            self._selected_tts_voice_lang = self._tts_voice_lang_codes[idx][0]
+            self._populate_voices_for_selected_lang()
+            self._tts_page.Layout()
+
+    def _on_tts_voice_selected(self) -> None:
+        idx = self.tts_voice_choice.GetSelection()
+        if 0 <= idx < len(self._tts_voices):
+            self._selected_tts_voice_id = self._tts_voices[idx].id
+
+    def _refresh_tts_voices_async(self) -> None:
+        self.tts_refresh_btn.Disable()
+        eng = self._current_tts_engine_filter()
+
+        def _worker() -> None:
+            voices = discover_voices(engine_filter=eng, force_refresh_edge=True)
+
+            def _done() -> None:
+                if not self:
+                    return
+                self.tts_refresh_btn.Enable()
+                self._apply_tts_voice_groups(voices)
+                self._tts_page.Layout()
+                speaker.say(_("settings.tts_voices_refreshed", count=len(voices)), category="actions")
+
+            wx.CallAfter(_done)
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _test_selected_tts_voice(self) -> None:
+        import tempfile
+
+        idx = self.tts_voice_choice.GetSelection()
+        if not (0 <= idx < len(self._tts_voices)):
+            speaker.say(_("msg.select_item"), category="actions")
+            return
+        voice = self._tts_voices[idx]
+        lang_idx = self.tts_lang_choice.GetSelection()
+        lang_code = TTS_TRANSLATION_LANGUAGES[lang_idx][0] if 0 <= lang_idx < len(TTS_TRANSLATION_LANGUAGES) else "en"
+        sample_txt = get_sample_text_for_voice(voice, lang_code)
+        rate_val = self.tts_rate_spin.GetValue()
+        vol_val = self.tts_vol_spin.GetValue()
+        self.tts_test_btn.Disable()
+        speaker.say(_("settings.tts_testing_voice", voice=voice.name), category="actions")
+
+        def _worker() -> None:
+            tmp = tempfile.TemporaryDirectory(prefix="ytc_tts_test_")
+            try:
+                p = synthesize_cue_to_file(
+                    sample_txt,
+                    voice_id=voice.id,
+                    out_dir=Path(tmp.name),
+                    stem="preview",
+                    rate_pct=rate_val,
+                    target_lang=lang_code,
+                )
+                play_audio_clip_blocking(p, volume=vol_val)
+            except Exception as exc:
+                err_msg = str(exc)
+
+                def _show_err() -> None:
+                    speaker.say(_("tts_dub.error", error=err_msg), category="actions")
+                    wx.MessageBox(err_msg, _("app.title"), wx.OK | wx.ICON_ERROR, self)
+
+                wx.CallAfter(_show_err)
+            finally:
+                try:
+                    tmp.cleanup()
+                except Exception:
+                    pass
+                wx.CallAfter(lambda: self and self.tts_test_btn.Enable())
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    # ------------------------------------------------------------------
     # Tab 5: Hotkeys
     # ------------------------------------------------------------------
 
@@ -1243,6 +1503,27 @@ class SettingsDialog(wx.Dialog):
         pb["eq_preset"] = self._eq_preset_draft
         pb["eq_bands"] = list(self._eq_bands_draft)
         pb["normalize_audio"] = self._eq_norm_draft
+
+        tts_d = self.config.data.setdefault("tts_dub", {})
+        tts_d["auto_enable"] = self.tts_auto_enable_cb.GetValue()
+        tts_d["show_status_window"] = self.tts_show_status_cb.GetValue()
+        lang_sel = self.tts_lang_choice.GetSelection()
+        tts_d["target_lang"] = (
+            TTS_TRANSLATION_LANGUAGES[lang_sel][0]
+            if 0 <= lang_sel < len(TTS_TRANSLATION_LANGUAGES)
+            else "az"
+        )
+        tts_d["engine_filter"] = self._current_tts_engine_filter()
+        vl_sel = self.tts_voice_lang_choice.GetSelection()
+        if 0 <= vl_sel < len(self._tts_voice_lang_codes):
+            tts_d["voice_lang"] = self._tts_voice_lang_codes[vl_sel][0]
+        v_sel = self.tts_voice_choice.GetSelection()
+        if 0 <= v_sel < len(self._tts_voices):
+            tts_d["voice_id"] = self._tts_voices[v_sel].id
+        tts_d["rate"] = self.tts_rate_spin.GetValue()
+        tts_d["volume"] = self.tts_vol_spin.GetValue()
+        tts_d["duck_volume"] = self.tts_duck_spin.GetValue()
+        tts_d["auto_fit"] = self.tts_auto_fit_cb.GetValue()
 
         eng = self.config.data.setdefault("engine", {})
         eng["js_runtime"] = JS_ENGINES[self.js_engine_choice.GetSelection()][0]

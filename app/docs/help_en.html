@@ -4,8 +4,8 @@
   <meta charset="UTF-8">
   <title>User Guide — AccessTube</title>
   <style>
-    body { font-family: Segoe UI, Arial, sans-serif; max-width: 900px; margin: 24px auto; padding: 0 16px; line-height: 1.6; color: #111; background: #fff; }
-    h1, h2 { color: #0b3d91; }
+    body { font-family: Segoe UI, Arial, sans-serif; max-width: 920px; margin: 24px auto; padding: 0 18px; line-height: 1.65; color: #111; background: #fff; }
+    h1, h2, h3 { color: #0b3d91; }
     table { border-collapse: collapse; width: 100%; margin: 12px 0; }
     th, td { border: 1px solid #999; padding: 8px; text-align: left; }
     th { background: #eef3fb; }
@@ -13,171 +13,98 @@
   </style>
 </head>
 <body>
-  <h1>User Guide — AccessTube</h1>
-  <p>AccessTube — accessible portable YouTube &amp; YouTube Music player and downloader built for screen readers (NVDA, JAWS, Narrator).</p>
-  <p><strong>Built With Libraries &amp; Engines:</strong> <code>Python</code>, <code>wxPython</code> (accessible native UI), <code>libmpv</code> / <code>python-mpv</code> (playback &amp; 10-band equalizer), <code>yt-dlp</code> + <code>yt-dlp-ejs</code> + <code>QuickJS</code> (extraction &amp; streams), <code>FFmpeg</code> (conversion &amp; clips), <code>accessible_output2</code> (NVDA/JAWS speech), <code>requests</code>, <code>aiohttp</code>, <code>pynput</code> (global hotkeys).</p>
+  <h1>AccessTube User Guide</h1>
+  <p><strong>AccessTube</strong> is an accessible portable YouTube and YouTube Music client for Windows designed for screen readers (NVDA, JAWS, Narrator) and full keyboard navigation.</p>
+  <p><strong>Built With:</strong> <code>Python</code>, <code>wxPython</code>, <code>libmpv</code> / <code>python-mpv</code>, <code>yt-dlp</code> + <code>yt-dlp-ejs</code> + <code>QuickJS</code>, <code>FFmpeg</code>, <code>edge-tts</code> (Microsoft Neural) + Windows <code>SAPI5</code>/<code>OneCore</code>, <code>py7zr</code>, <code>accessible_output2</code>, <code>requests</code>, <code>aiohttp</code>, <code>pynput</code>.</p>
 
-  <h2>1. Main Window & Navigation</h2>
+  <h2>1. Interface & Navigation</h2>
+  <ol>
+    <li><strong>Two Independent Tabs:</strong> The app provides separate <strong>YouTube</strong> and <strong>YouTube Music</strong> tabs. Switch between them with <code>Ctrl+Tab</code> (or <strong>View → Switch Tab</strong>).</li>
+    <li><strong>Tab Key Order:</strong> <em>Search box</em> → <em>Search type</em> → <em>Filters</em> (YouTube tab) → <em>Search button</em> → <em>Results list</em> → <em>Load More button</em>.</li>
+    <li><strong>Menu Bar (<code>Alt</code>):</strong> Access File, YouTube, YouTube Music, View, Playback, and Help.</li>
+    <li><strong>Context Menu (<code>Applications</code> / <code>Shift+F10</code>):</strong> Shows actions tailored to the current tab (YouTube Music items omit video-only options).</li>
+    <li><strong>Back & System Tray:</strong> Press <code>Backspace</code> in the list to go back. Press <code>Ctrl+M</code> to minimize to the system tray and press <code>Ctrl+M</code> again to restore the window.</li>
+  </ol>
+
+  <h2>2. Search, Filters, Search Inside Channel & Links</h2>
   <ul>
-    <li>The main window features two independent tabs: <strong>YouTube</strong> and <strong>YouTube Music</strong> (switch with <code>Ctrl+Tab</code> or <strong>View → Switch Tab</strong>). Each tab keeps its own search bar, filters, dynamic heading, results list, <code>Backspace</code> history, <code>Ctrl+Space</code> selection, and separate Favorites / History.</li>
-    <li>Press <code>Tab</code> inside the active tab to cycle cleanly between: <strong>Search input</strong> → <strong>Search type</strong> → (on YouTube: <strong>Filters...</strong>) → <strong>Search button</strong> → <strong>Results list</strong>.</li>
-    <li>Press <code>Alt</code> to open the top menu bar (<strong>File</strong>, <strong>YouTube</strong>, <strong>YouTube Music</strong>, <strong>View</strong>, <strong>Playback</strong>, <strong>Help</strong>). The <strong>YouTube</strong> menu holds feeds (Home, Shorts, <strong>Live Streams</strong>, Related), subscriptions, playlists, and history; <strong>View</strong> holds Sorting, List Filter, and Search History.</li>
-    <li>Press <code>Applications</code> or <code>Shift+F10</code> on any item to open the grouped Context Menu (tracks browsed inside YouTube Music show music-focused actions without unnecessary video clutter).</li>
-    <li>Press <code>Backspace</code> on the results list to go back to the previous list (e.g., from playlist videos back to channel playlists or subscriptions).</li>
+    <li><strong>Search Types:</strong> Search Videos, Shorts, Channels, Playlists, Podcasts, or Live Streams. Use the <strong>Filters</strong> button on the YouTube tab to sort by upload date or duration.</li>
+    <li><strong>Search in Channel:</strong> Open any channel or video's context menu and select <strong>Search in Channel...</strong>.</li>
+    <li><strong>Quick List Filter (<code>Ctrl+Shift+F</code>):</strong> Filters items already loaded in the list; submit empty text to clear.</li>
+    <li><strong>Open Direct URL:</strong> Paste any link directly into the search bar or open <strong>File → Open Video / Playlist URL...</strong>.</li>
   </ul>
 
-  <h2>2. Search: Videos, Shorts, Channels, Playlists, Podcasts &amp; Live Streams</h2>
-  <ul>
-    <li>Select what to search in the dropdown next to the search box: <strong>Videos</strong>, <strong>Shorts</strong>, <strong>Channels</strong>, <strong>Playlists</strong>, <strong>Podcasts</strong>, or <strong>Live Streams</strong>.</li>
-    <li>Active broadcasts are labeled <code>LIVE</code> and play via <code>Enter</code> (audio-only) or <code>Shift+Enter</code> (video).</li>
-    <li>You can also paste any YouTube video, live stream, channel, or playlist URL into the search box and press <code>Enter</code>.</li>
-    <li>Press <code>Ctrl+Shift+H</code> (or <code>Alt+Down</code> inside the search box) to open <strong>Search History</strong>; press <code>Ctrl+Shift+F</code> (<strong>View → Filter Current List</strong>) to open a quick filter box that narrows down items already loaded in the current list by title or channel without making another network request (submit an empty text to clear the filter).</li>
-  </ul>
+  <h2>3. Adding a Google Account & Subscriptions (Step by Step)</h2>
+  <p>Open <strong>File → Account &amp; Subscriptions...</strong>. Signing in is optional and used at your own discretion for feeds, watch history, likes, comments, and your YTM library.</p>
+  <ol>
+    <li><strong>Option 1 — "Sign in with Google" (Recommended):</strong>
+      <ul>
+        <li>Click <strong>Sign in with Google</strong> (no API key needed).</li>
+        <li>Choose a browser directly from the list (installed <strong>Microsoft Edge</strong> and <strong>Google Chrome</strong> appear directly; for Yandex, Brave, Opera, Vivaldi, Chromium, or portable browsers, click <strong>Browse browser .exe...</strong> and select its <code>.exe</code>).</li>
+        <li>Sign into Google in the opened window. Once YouTube loads, AccessTube saves session cookies automatically, closes the window, and loads your subscriptions.</li>
+      </ul>
+    </li>
+    <li><strong>Option 2 — "Connect from Browser" (Portable Firefox Support):</strong>
+      <ul>
+        <li>Pick a browser from the dropdown (works best with <strong>Firefox</strong>) and click <strong>Connect from Browser</strong>.</li>
+        <li>If you use Portable Firefox and the profile isn't detected automatically, AccessTube prompts you to browse to its <code>Data</code> or profile folder.</li>
+      </ul>
+    </li>
+    <li><strong>Option 3 — Import Without Login (Google Takeout):</strong> Export YouTube subscriptions via <code>takeout.google.com</code> and import <code>subscriptions.csv</code> with <strong>Import Subscriptions File...</strong>.</li>
+    <li><strong><code>cookies.txt</code> for Restricted Videos:</strong> Enable <strong>Use cookies.txt in yt-dlp</strong> for age-restricted (18+) or login-gated streams.</li>
+  </ol>
 
-  <h2>3. Playback Controls, Chapters, Timer &amp; Shuffle</h2>
-  <table>
-    <thead><tr><th>Default Shortcut</th><th>Action</th></tr></thead>
-    <tbody>
-      <tr><td><code>Enter</code></td><td>Play in default mode (Audio Only by default) or open selected channel / playlist</td></tr>
-      <tr><td><code>Shift+Enter</code></td><td>Play selected item as Video</td></tr>
-      <tr><td><code>Ctrl+Enter</code></td><td>Play Audio Only</td></tr>
-      <tr><td><code>Space</code></td><td>Play / Pause (works ONLY while media is active; does nothing after <code>Esc</code>)</td></tr>
-      <tr><td><code>Esc</code></td><td>Stop playback completely and unload stream (or exit Fullscreen)</td></tr>
-      <tr><td><code>Shift+N</code> / <code>Shift+P</code></td><td>Next / Previous track in the current list (hardware media keys on keyboards &amp; Bluetooth headsets are also supported)</td></tr>
-      <tr><td><code>G</code> / <code>Ctrl+Alt+Left/Right</code></td><td>Open Chapters list / Jump to previous or next chapter</td></tr>
-      <tr><td><code>Ctrl+G</code></td><td>Go to exact time (<code>SS</code>, <code>MM:SS</code>, or <code>HH:MM:SS</code>)</td></tr>
-      <tr><td><code>Ctrl+Shift+B</code> / <code>Ctrl+Alt+B</code></td><td>Add bookmark at current timestamp / Open Bookmarks list</td></tr>
-      <tr><td><code>Ctrl+Shift+T</code></td><td>Announce elapsed, remaining, and total duration</td></tr>
-      <tr><td><code>F11</code> / <code>Alt+Enter</code></td><td>Toggle Fullscreen video mode</td></tr>
-      <tr><td><code>Left / Right</code></td><td>Seek backward / forward (10s default)</td></tr>
-      <tr><td><code>Ctrl+Left / Right</code></td><td>Fast seek (60s default)</td></tr>
-      <tr><td><code>[</code> / <code>]</code></td><td>Decrease / Increase playback speed (saved separately per video/podcast when enabled)</td></tr>
-      <tr><td><code>Ctrl+R</code> / <code>Ctrl+Shift+R</code></td><td>Cycle Repeat mode (Off / Current / List) / Toggle Shuffle</td></tr>
-      <tr><td><code>Ctrl+Shift+E</code></td><td>Open 10-Band Equalizer presets, Custom NVDA-accessible bands, &amp; Volume Normalization</td></tr>
-      <tr><td><code>Ctrl+Up / Down</code></td><td>Volume up / down</td></tr>
-      <tr><td><code>M</code></td><td>Mute / Unmute</td></tr>
-      <tr><td><code>Backspace</code></td><td>Go back to previous list</td></tr>
-    </tbody>
-  </table>
-  <p>In <strong>Settings → Playback &amp; Engine</strong>, you can enable optional per-video memory (all Off by default): <strong>Remember playback position</strong>, <strong>Remember speed per video/podcast</strong>, and <strong>Remember manually selected audio track (dub/language)</strong>, as well as <strong>Repeat mode</strong>, <strong>Shuffle</strong>, <strong>Equalizer presets &amp; Normalization</strong> (when <em>Custom...</em> is active, a <strong>Configure...</strong> button appears right beside the dropdown), and <strong>Multi-language audio track preference</strong>. Under <strong>Playback</strong> you can also set a <strong>Sleep Timer</strong>, and in <strong>Settings → General</strong> you can enable <strong>System Tray</strong> minimization &amp; <strong>New Subscription Upload Notifications</strong> (check manually anytime with <code>Ctrl+Shift+U</code>).</p>
-
-  <h2>4. Details, Comments, Favorites, Channels &amp; Playlists</h2>
+  <h2>4. Playback, Chapters, Bookmarks & Equalizer</h2>
   <table>
     <thead><tr><th>Shortcut</th><th>Action</th></tr></thead>
     <tbody>
-      <tr><td><code>I</code></td><td>View video description &amp; chapters</td></tr>
-      <tr><td><code>C</code></td><td>View video comments, read replies, and post comments (when signed in)</td></tr>
-      <tr><td><code>Ctrl+Shift+S</code></td><td>Open Subscriptions Feed (chronological uploads from followed channels)</td></tr>
-      <tr><td><code>Ctrl+H</code></td><td>Open videos of selected channel (context menu also includes Channel Live/Streams, Shorts, and Podcasts)</td></tr>
-      <tr><td><code>Ctrl+P</code></td><td>Open playlists of selected channel</td></tr>
-      <tr><td><code>Ctrl+B</code></td><td>Subscribe / Unsubscribe (on your Google account when signed in, or locally)</td></tr>
-      <tr><td><code>Ctrl+E</code></td><td>Add or remove from Favorites (open via <strong>View → Favorites</strong>; also <strong>View → Watch Later</strong> &amp; <strong>View → Watch History</strong>)</td></tr>
-      <tr><td><code>Ctrl+L</code> / <code>Ctrl+Shift+L</code></td><td>Like / Dislike or remove rating (requires Google sign-in)</td></tr>
-      <tr><td><code>Ctrl+Shift+C</code> / <code>Ctrl+O</code></td><td>Copy link (preserved in clipboard after exit) / Open in browser (Link menu also includes Copy Direct Stream URL)</td></tr>
-      <tr><td><code>Ctrl+1</code>..<code>Ctrl+5</code></td><td>Sort list: Default (<code>Ctrl+1</code>), Title (<code>Ctrl+2</code>), Channel (<code>Ctrl+3</code>), Duration (<code>Ctrl+4</code>), Date (<code>Ctrl+5</code>); also in <strong>View → Sort</strong></td></tr>
+      <tr><td><code>Enter</code> / <code>Shift+Enter</code> / <code>Ctrl+Enter</code></td><td>Play default / Play video / Play audio only</td></tr>
+      <tr><td><code>Space</code> / <code>Esc</code></td><td>Pause or resume / Stop playback completely</td></tr>
+      <tr><td><code>Shift+N</code> / <code>Shift+P</code></td><td>Next / previous item (hardware media keys supported)</td></tr>
+      <tr><td><code>Left / Right</code> &amp; <code>Ctrl+Left/Right</code></td><td>Seek 10s / 60s</td></tr>
+      <tr><td><code>[</code> / <code>]</code></td><td>Decrease / increase playback speed</td></tr>
+      <tr><td><code>Ctrl+Up / Down</code> &amp; <code>M</code></td><td>Volume up / down / Mute</td></tr>
+      <tr><td><code>G</code> &amp; <code>Ctrl+Alt+Left/Right</code></td><td>Chapters list / Next &amp; previous chapter</td></tr>
+      <tr><td><code>Ctrl+G</code></td><td>Go to exact timestamp</td></tr>
+      <tr><td><code>Ctrl+Shift+B</code> / <code>Ctrl+Alt+B</code></td><td>Add bookmark / Open bookmarks list</td></tr>
+      <tr><td><code>Ctrl+Shift+T</code></td><td>Announce elapsed, remaining, and total time</td></tr>
+      <tr><td><code>Ctrl+Shift+E</code></td><td>10-band Equalizer &amp; volume normalization</td></tr>
+      <tr><td><code>I</code> / <code>C</code></td><td>Description / Comments</td></tr>
     </tbody>
   </table>
-  <p>From the video context menu you can also open <strong>Subtitles / Transcript...</strong> (view, copy, or save as <code>.txt</code>/<code>.srt</code>), choose <strong>Download → Download Clip / Segment...</strong> (start–end range), or when signed in manage <strong>Add to Online Playlist...</strong>, <strong>Rename / Delete Playlist</strong>, and <strong>Remove from This Playlist</strong>.</p>
 
-  <h2>5. Downloading Audio (MP3), Video &amp; Selective Checkboxes</h2>
+  <h2>5. Audio Tracks vs. Subtitle Voiceover Translation (TTS — Experimental)</h2>
+  <p><strong>Note (Experimental Feature):</strong> synchronized subtitle voiceover is actively evolving and relies on video subtitles being available.</p>
   <ul>
-    <li><code>Ctrl+D</code> — download audio (MP3 by default; bitrate 64–320 kbps configurable in <strong>Settings → Downloads</strong>).</li>
-    <li><code>Ctrl+Shift+D</code> — download video (MP4/MKV/WebM and max resolution configurable in <strong>Settings → Downloads</strong>).</li>
-    <li><strong>File → Open Video / Playlist Link...</strong> lets you open the URL in the list or download audio/video directly.</li>
-    <li><strong>Download → Select items (with checkboxes)...</strong> opens a checkbox list where you can mark specific videos or playlists with <code>Space</code> and download only the checked ones as MP3 or Video.</li>
-    <li>On any channel or playlist, the <strong>Download</strong> submenu lets you download the whole channel or playlist at once. In <strong>Settings → Downloads</strong>, you can enable optional playlist file numbering (None by default, <code>01. </code>, <code>01 - </code>, or <code>[01] </code>).</li>
-    <li><code>F6</code> — announces active download progress (title, %, downloaded MB, remaining MB, ETA).</li>
-    <li><code>Ctrl+J</code> — opens Download Manager (with Open Folder and Stop Selected Download buttons).</li>
+    <li><strong>Select Audio Track / Dub...</strong> switches YouTube's built-in multi-language audio tracks when provided by the creator.</li>
+    <li><strong>Subtitle Voiceover Translation (TTS — Experimental) (<code>F8</code>)</strong> translates the video's subtitles into your chosen language and speaks them synchronized with playback using online <strong>Microsoft Neural</strong> voices (including 12 multilingual personas: <code>Ava</code>, <code>Andrew</code>, <code>Brian</code>, <code>Emma</code>, <code>William</code>, German <code>Seraphina</code>/<code>Florian</code>, French <code>Vivienne</code>/<code>Remy</code>, Italian <code>Giuseppe</code>, <code>Hyunsu</code>, <code>Thalita</code>) or offline <strong>Windows SAPI5 (64-bit &amp; 32-bit, e.g. RHVoice) / OneCore</strong> voices while keeping the video volume fixed at your chosen level.</li>
+  </ul>
+  <ol>
+    <li>Open <strong>Settings (<code>Ctrl+,</code>) → Subtitle Voiceover (TTS — Experimental)</strong>.</li>
+    <li>Pick your <strong>Translation target language</strong> (Azerbaijani, Turkish, and Russian appear at the top, followed by all other languages).</li>
+    <li>Choose your <strong>TTS Voice Engine</strong> (<em>Microsoft Neural</em> or <em>Windows SAPI5 / OneCore</em>), then pick <strong>Voice language</strong> (<em>Multilingual</em> on top showing multilingual voices, then Azerbaijani, Turkish, Russian, etc.) and <strong>Voice</strong> (both 64-bit and 32-bit SAPI5 voices are detected automatically). Click <strong>Test Voice</strong> to preview.</li>
+    <li>Adjust <strong>Speech rate</strong>, <strong>Voiceover volume</strong>, and <strong>Video volume during voiceover (%)</strong> (stays steady throughout playback without pulsing between sentences, and restores afterward).</li>
+    <li><strong>Timing vs. unhurried reading mode:</strong> when <em>Speed up long cues to fit subtitles</em> is checked, long phrases speed up naturally without shifting vocal pitch. When <strong>unchecked</strong>, the voice speaks strictly at your configured speed, never skips phrases, and <strong>finishes reading the translation even after the video ends</strong> until complete, paused (<code>Space</code>), or stopped (<code>Esc</code> / <code>F8</code>).</li>
+    <li><strong>Controls during playback (2 shortcuts):</strong> playback pauses briefly while the opening phrases prepare so audio stays synced from <code>0:00</code>. Use <code>F8</code> (toggle voiceover) and <code>Shift+F8</code> (speaks live status without opening a window by default; check <em>Open voiceover log window</em> in Settings if you want the live log window instead).</li>
+  </ol>
+
+  <h2>6. Multi-Select (<code>Ctrl+Space</code>) & Downloading</h2>
+  <ul>
+    <li>Pressing <code>Ctrl+Space</code> in any results list opens the <strong>checkbox selection dialog</strong> (just like in Channels), where you can toggle items with <code>Space</code> and use <strong>Select All</strong>, <strong>Deselect All</strong>, <strong>Download Audio</strong>, or <strong>Download Video</strong>.</li>
+    <li><code>Ctrl+D</code> / <code>Ctrl+Shift+D</code> downloads the focused item directly as audio or video.</li>
+    <li><strong>Download → Download Clip (from/to)...</strong> saves a trimmed time segment.</li>
+    <li><code>F6</code> announces active download progress; <code>Ctrl+J</code> opens the Download Manager.</li>
   </ul>
 
-  <h2>6. How to Sign In to Google &amp; Import Subscriptions</h2>
-  <ul>
-    <li><code>Ctrl+S</code> (or <strong>View → My Subscriptions</strong>) opens your subscribed channels list. While signed out, Google-account-only menu options (Like/Dislike, My Playlists, Watch Later, Liked Videos, Add to Online Playlist, YTM Library) stay hidden automatically.</li>
-    <li><strong>Account Responsibility Notice:</strong> signing in to a Google account is optional and done strictly at your own risk; no one is responsible for any account restrictions. Feel free to use a secondary account or Google Takeout file import without signing in.</li>
-    <li>Open <strong>Accounts → Account &amp; Subscriptions...</strong>:
-      <ol>
-        <li><strong>Easiest Method — Click "Sign in with Google":</strong> no API keys or <code>client_secret.json</code> required.
-          <ul>
-            <li>Click <strong>Sign in with Google</strong>. A browser selection dialog lets you choose from installed popular browsers: <strong>Microsoft Edge</strong>, <strong>Google Chrome</strong>, <strong>Yandex Browser</strong>, <strong>Brave</strong>, <strong>Opera / Opera GX</strong>, <strong>Vivaldi</strong>, <strong>Chromium</strong> (plus a button to browse for any custom <code>.exe</code>).</li>
-            <li><strong>About the browser dropdown below ("Firefox / Chrome / Edge / Brave / Opera / Vivaldi / Chromium"):</strong> that list applies <strong>only</strong> to the separate "Connect from Browser" button.</li>
-            <li>Sign in inside the opened browser window, wait for YouTube to finish loading, and the app closes the window automatically, saving your session to <code>data/innertube_session.json</code> &amp; <code>data/cookies.txt</code> and loading your subscriptions.</li>
-          </ul>
-        </li>
-        <li><strong>Alternative — "Connect from Browser" + Browser Dropdown:</strong> the <code>Firefox / Edge / Chrome / Brave / Opera</code> selector applies <em>only</em> to the <strong>Connect from Browser</strong> button next to it, which reads cookies from a browser where you are already logged in to YouTube. On modern Windows, Chrome/Edge encrypt cookies so external tools often cannot read them (Firefox works directly; otherwise use <strong>Sign in with Google</strong> above).</li>
-        <li><strong>Without Google Login — Import File (Google Takeout):</strong> go to <code>takeout.google.com</code> → Deselect all → select only <strong>YouTube and YouTube Music → All YouTube data → subscriptions</strong> → extract <code>subscriptions.csv</code> (or <code>.json</code> / <code>.opml</code>) and pick it via <strong>Import Subscriptions File...</strong>.</li>
-        <li><strong>Optional <code>cookies.txt</code>:</strong> if a video requires age verification or bot confirmation in <code>yt-dlp</code>, enable <strong>Use cookies.txt with yt-dlp</strong> (automatically populated by Google Sign-In, or choose your own file via <strong>Select cookies.txt...</strong>).</li>
-      </ol>
-    </li>
-  </ul>
+  <h2>7. YouTube Music Tab</h2>
+  <p>Use the <strong>YouTube Music</strong> top menu for Home Recommendations, Explore, Top Charts, Moods &amp; Genres, Liked Music, and Library. Context menus on music tracks include <strong>Description...</strong>, <strong>Song Lyrics...</strong>, <strong>Related Music</strong> (YTM Related tab), and <strong>Open Radio / Mix</strong>.</p>
 
-  <h2>7. Complete Reference for All Settings (<code>Ctrl+,</code>)</h2>
-  <h3>Tab 1: General</h3>
+  <h2>8. Updates, Crash Logs &amp; What's New in 2.1.0</h2>
   <ul>
-    <li><strong>Interface language:</strong> Follow system or choose English, Russian, Turkish, or Azerbaijani (restart required to switch).</li>
-    <li><strong>Theme:</strong> System, Light, or Dark.</li>
-    <li><strong>Results per page:</strong> how many items load per request (<code>25</code>–<code>500</code> or <code>Unlimited</code>; additional pages load via "Load More").</li>
-    <li><strong>Comments per page:</strong> how many top-level comments load at once (<code>5</code>–<code>200</code>).</li>
-    <li><strong>Minimize to system tray on Close:</strong> pressing the window Close button minimizes to tray instead of exiting (also bound to <code>Ctrl+M</code> and <strong>File → Minimize to System Tray</strong>).</li>
-    <li><strong>Check subscribed channels for new uploads on startup:</strong> defaults to <strong>Off</strong>, and skips automatically when no account or subscriptions exist. Enabling it reveals the secondary checkbox <strong>Show result window when new uploads are found</strong> (On by default; uncheck to announce only).</li>
-    <li><strong>YouTube Music Regions (Choose Countries...):</strong> opens a checkbox list (defaults to <em>Automatic</em>). Check one or several countries with <code>Space</code> (Russia, Turkey, Azerbaijan, USA, etc.) to receive tailored Recommendations, New Releases, and Charts.</li>
-    <li><strong>Log technical failures to <code>data/error.log</code>:</strong> defaults to <strong>Off</strong>; prompts confirmation and records only technical failures (e.g., <code>yt-dlp</code> or network errors), with an <strong>Open Data Folder</strong> button right beside it.</li>
+    <li>Manage <strong>AccessTube</strong>, <code>yt-dlp</code>, and companion engine updates (<code>yt-dlp-ejs</code>, <code>QuickJS</code>, <code>FFmpeg</code>, <code>libmpv</code>) under <strong>Settings → Updates &amp; Components</strong>.</li>
+    <li>Companion engine downloads (including <code>BCJ2</code>-compressed <code>libmpv</code> archives) stage and unpack cleanly inside <code>bin/</code> without touching <code>%TEMP%</code>, removing temporary files afterward.</li>
+    <li>If a fatal startup issue occurs, diagnostic details are automatically written to <code>error.log</code>.</li>
   </ul>
-
-  <h3>Tab 2: Accessibility</h3>
-  <ul>
-    <li><strong>Speak announcements for screen readers:</strong> master toggle for NVDA / JAWS / Narrator speech output.</li>
-    <li><strong>Announcement categories:</strong> visible when speech is enabled; independently toggle speech for <em>Search &amp; Lists</em>, <em>Player &amp; Seek</em>, <em>Downloads</em>, and <em>Actions (likes, bookmarks, subscriptions)</em>.</li>
-  </ul>
-
-  <h3>Tab 3: Downloads</h3>
-  <ul>
-    <li><strong>Download folder:</strong> target folder (defaults to portable <code>downloads</code>).</li>
-    <li><strong>Audio format &amp; MP3 bitrate:</strong> <code>MP3</code>, <code>M4A</code>, or <code>OPUS</code>, plus MP3 bitrate (<code>64–320 kbps</code>).</li>
-    <li><strong>Video format &amp; Max video quality:</strong> <code>MP4</code>, <code>MKV</code>, or <code>WebM</code>, and cap from <code>Best</code> / <code>2160p</code> down to <code>360p</code>.</li>
-    <li><strong>Playlist file numbering:</strong> optional prefix when downloading playlists (<em>None</em> by default, <code>01. </code>, <code>01 - </code>, or <code>[01] </code>).</li>
-    <li><strong>Download subtitles (.srt) &amp; Subtitle languages:</strong> saves matching subtitle files alongside downloaded videos (e.g., <code>ru,en,tr,az</code>).</li>
-  </ul>
-
-  <h3>Tab 4: Playback &amp; Engine</h3>
-  <ul>
-    <li><strong>Audio-only by default / Show video panel:</strong> starts streams audio-only unless <code>Shift+Enter</code> is pressed, and keeps the video surface hidden during audio playback.</li>
-    <li><strong>Default volume (%) &amp; Allow safe boost up to 120%:</strong> standard volume stops at <code>100%</code>; enabling boost unlocks <code>101–120%</code> with a soft limiter to protect speakers.</li>
-    <li><strong>Seek step &amp; Fast seek step:</strong> seconds jumped by <code>Left/Right</code> (default 10s) and <code>Ctrl+Left/Right</code> (default 60s).</li>
-    <li><strong>Speed step &amp; Max playback stream height &amp; Hardware decoding (<code>hwdec</code>):</strong> step size for <code>[</code>/<code>]</code>, max live playback resolution, and GPU decoding (<code>auto</code>, <code>d3d11va</code>, <code>no</code>).</li>
-    <li><strong>Repeat mode &amp; Shuffle:</strong> Off / Current Track / Whole List, plus shuffled next-track selection.</li>
-    <li><strong>Remember playback position (Off by default):</strong> saves pause position and resumes there automatically next time ("Play from Beginning" appears in the context menu).</li>
-    <li><strong>Remember playback speed per video/podcast (Off by default):</strong> stores custom speed separately for each video ID.</li>
-    <li><strong>Remember manually selected audio track (dub/language) (Off by default):</strong> if a multi-language YouTube video has multiple audio dubs and you manually pick one in the context menu, remembers it per video.</li>
-    <li><strong>Preferred audio track:</strong> <em>Original</em>, <em>Auto</em>, or <em>Preferred Language</em> (shows a language-code input box when selected).</li>
-    <li><strong>Audio output device:</strong> Auto or any specific system speakers/headphones.</li>
-    <li><strong>JS runtime engine &amp; Path:</strong> <code>auto</code>, <code>QuickJS</code>, <code>Deno</code>, <code>Node</code>, or <code>None</code> used by <code>yt-dlp</code> for YouTube signature solving.</li>
-    <li><strong>Equalizer &amp; Volume Normalization:</strong> pick a preset or <em>Custom...</em>. Whenever <em>Custom...</em> is active, a <strong>Configure...</strong> button appears beside the list to open the 10-band NVDA-friendly sliders (31 Hz–16 kHz). Normalization balances quiet/loud passages.</li>
-  </ul>
-
-  <h3>Tab 5: Updates</h3>
-  <ul>
-    <li><strong>App Updates:</strong> checks official GitHub releases of <code>YouTubeClient</code> (startup check toggle + Check &amp; Open Release buttons).</li>
-    <li><strong><code>yt-dlp</code> Engine Updates:</strong> select Stable or Beta branch, optional check/auto-install on startup, and manual Check / Install buttons.</li>
-    <li><strong>Other Companion Engines (<code>yt-dlp-ejs</code>, <code>QuickJS</code>, <code>FFmpeg</code>, <code>libmpv</code>):</strong> displays installed versions with an independent auto-update on startup toggle and Check/Update button without touching <code>yt-dlp</code>.</li>
-  </ul>
-
-  <h3>Tab 6: Hotkeys</h3>
-  <ul>
-    <li>Top table configures all in-app shortcuts (Edit, Enable/Disable, Clear, Reset selected, Reset all).</li>
-    <li>Bottom <strong>Enable global hotkeys</strong> checkbox reveals 7 system-wide shortcuts (default <code>Ctrl+Shift+Alt+...</code>) for Play/Pause, Next/Previous track, Seek, and Audio/Video download even while minimized or in another app.</li>
-  </ul>
-
-  <h2>8. YouTube Music (Recommendations, Search, Albums, Charts &amp; Radio)</h2>
-  <ul>
-    <li>The dedicated <strong>YouTube Music</strong> top menu (via <code>Alt</code>) gives full access to music discovery without adding extra Tab stops in the main window:
-      <ul>
-        <li><strong>Search YouTube Music...:</strong> search specifically by <em>Songs / Tracks</em>, <em>Albums</em>, <em>Artists</em>, <em>Music Playlists</em>, or <em>Podcasts</em>.</li>
-        <li><strong>Recommendations (Home), New Releases &amp; Explore, Top Charts:</strong> personalized mixes when signed in to Google, or curated charts and new albums/singles.</li>
-        <li><strong>Liked Music &amp; My YTM Library:</strong> load your YouTube Music Liked Songs, saved albums, and playlists when signed in.</li>
-        <li><strong>Open Radio / Mix for Selected Track:</strong> available both in the <strong>YouTube Music</strong> menu and the track Context Menu (loads up to 50 similar tracks).</li>
-      </ul>
-    </li>
-    <li><strong>Playing, Marking &amp; Downloading:</strong> press <code>Enter</code> on any Album or Music Playlist to list its tracks; mark individual songs or albums with <code>Ctrl+Space</code>, download albums directly with <code>Ctrl+D</code>, or use <strong>Download → Select items (with checkboxes)...</strong>.</li>
-  </ul>
+  <p><strong>What's new in 2.1.0:</strong> Experimental TTS Subtitle Voiceover (12 Neural multilingual voices + 64-bit &amp; 32-bit SAPI5 / OneCore, lockstep start, pitch-preserving speedup, unhurried finish-reading mode after video end, 2 hotkeys <code>F8</code>/<code>Shift+F8</code>), <code>Ctrl+Space</code> multi-select in all search lists, bundled <code>yt-dlp 2026.12.12</code>, <code>Ctrl+M</code> tray toggle, portable Firefox <code>Data</code> folder support, and <code>0%</code> volume clamping.</p>
 </body>
 </html>

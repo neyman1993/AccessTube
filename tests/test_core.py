@@ -288,7 +288,7 @@ def test_ui_frame_and_dialogs_construct(tmp_path: Path, monkeypatch) -> None:
         t = DownloadTask("1", "Test", "https://youtu.be/dQw4w9WgXcQ", "audio", "downloading", 50.0, 5 * 1024 * 1024, 10 * 1024 * 1024, 1024 * 1024, 5)
         dm.tasks.append(t)
         summary = dm.get_active_summary()
-        assert "Test" in summary and "50%" in summary
+        assert "Test" in summary and ("50%" in summary or "%50" in summary)
         assert format_bytes(10 * 1024 * 1024) == "10.0 MB"
 
         # Instantiate every dialog cleanly to catch runtime construction errors
@@ -312,7 +312,7 @@ def test_ui_frame_and_dialogs_construct(tmp_path: Path, monkeypatch) -> None:
 
         settings_dlg = SettingsDialog(frame, cfg)
         assert settings_dlg.theme_choice.GetCount() == 3
-        assert settings_dlg.notebook.GetPageCount() == 6
+        assert settings_dlg.notebook.GetPageCount() == 7
         assert settings_dlg.audio_device_choice.GetCount() >= 1
         assert settings_dlg.speech_cat_panel.IsShown() is False
         settings_dlg.speech_cb.SetValue(True)
@@ -1290,6 +1290,8 @@ def test_v180_features(tmp_path: Path, monkeypatch) -> None:
         app.Destroy()
 
 
+
+
 def test_v181_features(tmp_path: Path) -> None:
     import wx
 
@@ -1439,6 +1441,8 @@ def test_v182_features(tmp_path: Path) -> None:
         app.Destroy()
 
 
+
+
 def test_v183_docs_and_account_guide() -> None:
     from app.i18n import Translator
     from app.version import APP_VERSION
@@ -1582,6 +1586,8 @@ def test_v190_features(tmp_path: Path) -> None:
         app.Destroy()
 
 
+
+
 def test_v191_features(tmp_path: Path, monkeypatch) -> None:
     import wx
 
@@ -1686,6 +1692,8 @@ def test_v191_features(tmp_path: Path, monkeypatch) -> None:
         app.Destroy()
 
 
+
+
 def test_v192_features(tmp_path: Path, monkeypatch) -> None:
     import wx
 
@@ -1774,6 +1782,8 @@ def test_v192_features(tmp_path: Path, monkeypatch) -> None:
         app.Destroy()
 
 
+
+
 def test_v193_features(tmp_path: Path, monkeypatch) -> None:
     import requests
     import wx
@@ -1829,9 +1839,9 @@ def test_v193_features(tmp_path: Path, monkeypatch) -> None:
         if "api.github.com" in url:
             return _FakeWebResp(url, status_code=403, ok=False)
         if url.endswith("/releases/latest"):
-            return _FakeWebResp("https://github.com/neyman1993/YouTubeClient/releases/tag/v9.9.9", status_code=200, ok=True)
+            return _FakeWebResp("https://github.com/neyman1993/AccessTube/releases/tag/v9.9.9", status_code=200, ok=True)
         if "expanded_assets" in url:
-            return _FakeWebResp(url, status_code=200, text='<a href="/neyman1993/YouTubeClient/releases/download/v9.9.9/YouTubeClient-windows-x64.zip">zip</a>', ok=True)
+            return _FakeWebResp(url, status_code=200, text='<a href="/neyman1993/AccessTube/releases/download/v9.9.9/AccessTube-windows-x64.zip">zip</a>', ok=True)
         if "RELEASE_NOTES.md" in url:
             return _FakeWebResp(url, status_code=200, text="[lang:en]\nWeb fallback works", ok=True)
         return _FakeWebResp(url, status_code=404, ok=False)
@@ -1840,7 +1850,7 @@ def test_v193_features(tmp_path: Path, monkeypatch) -> None:
     upd = check_app_updates(channel="stable")
     assert upd.update_available is True
     assert upd.latest_version == "9.9.9"
-    assert upd.download_url.endswith("YouTubeClient-windows-x64.zip")
+    assert upd.download_url.endswith("AccessTube-windows-x64.zip")
     assert "Web fallback works" in upd.notes
 
     # 4. fixedColumns duration parsing + unwrapping YTM Singles into tracks before albums
@@ -1909,6 +1919,8 @@ def test_v193_features(tmp_path: Path, monkeypatch) -> None:
             frame.Destroy()
     finally:
         app.Destroy()
+
+
 
 
 def test_v194_features(tmp_path: Path, monkeypatch) -> None:
@@ -2081,6 +2093,8 @@ def test_v194_features(tmp_path: Path, monkeypatch) -> None:
         app.Destroy()
 
 
+
+
 def test_v195_features(tmp_path: Path, monkeypatch) -> None:
     """Verify v1.9.5 features: License Agreement gate, About summary/license button, View menu & Shorts context cleanup."""
     import wx
@@ -2175,6 +2189,8 @@ def test_v195_features(tmp_path: Path, monkeypatch) -> None:
             frame.Destroy()
     finally:
         app.Destroy()
+
+
 
 
 def test_v196_features(tmp_path: Path, monkeypatch) -> None:
@@ -2280,25 +2296,33 @@ def test_v196_features(tmp_path: Path, monkeypatch) -> None:
             flat_ytm = [lbl for lbl, _ in captured] + [s for _, subs in captured for s in subs]
             assert _("ctx.play") in flat_ytm
             assert _("ctx.play_audio") not in flat_ytm
-            assert _("ctx.view_description") in flat_ytm
+            assert _("ctx.view_description_music") in flat_ytm
+            assert _("ctx.view_description") not in flat_ytm
+            assert _("ctx.related_music") in flat_ytm
+            assert _("ctx.related_videos") not in flat_ytm
             assert _("ctx.ytm_radio") in flat_ytm
             assert _("ctx.play_video") not in flat_ytm
             assert _("ctx.select_audio_track") not in flat_ytm
+            assert _("ctx.tts_dub_toggle") not in flat_ytm
             assert _("ctx.view_comments") not in flat_ytm
             assert _("ctx.view_subtitles") not in flat_ytm
             assert not any("Download Video" in x for x in flat_ytm)
             assert _("ctx.like") in flat_ytm and _("ctx.dislike") in flat_ytm
             assert all("Google" not in x for x in flat_ytm if "Like" in x or "Dislike" in x)
 
-            # Regular YouTube search: keeps Play Video, Audio Track, Comments, Subtitles, Download Video
+            # Regular YouTube search: keeps Play Video, Audio Track, TTS Dub, Comments, Subtitles, Related Videos, Download Video, and omits YTM Radio
             captured.clear()
             frame._set_results([sample_item], announce=False, push_history=False, paging_source={"kind": "search", "query": "jazz", "search_type": "video"})
             frame._on_results_context_menu(wx.ContextMenuEvent())
             flat_yt = [lbl for lbl, _ in captured] + [s for _, subs in captured for s in subs]
             assert _("ctx.play_video") in flat_yt
             assert _("ctx.select_audio_track") in flat_yt
+            assert any(_("ctx.tts_dub_toggle") in x for x in flat_yt)
+            assert _("ctx.view_description") in flat_yt
             assert _("ctx.view_comments") in flat_yt
             assert _("ctx.view_subtitles") in flat_yt
+            assert _("ctx.related_videos") in flat_yt
+            assert _("ctx.ytm_radio") not in flat_yt
             assert any("Download Video" in x for x in flat_yt)
 
             # 4. SettingsDialog exposes check_engines_on_start (True) & auto_update_engines_on_start (False)
@@ -2314,6 +2338,8 @@ def test_v196_features(tmp_path: Path, monkeypatch) -> None:
             frame.Destroy()
     finally:
         app.Destroy()
+
+
 
 
 def test_v200_features(tmp_path: Path, monkeypatch) -> None:
@@ -2438,6 +2464,8 @@ def test_v200_features(tmp_path: Path, monkeypatch) -> None:
             frame.Destroy()
     finally:
         app.Destroy()
+
+
 
 
 def test_v201_relative_dates_notebook_arrows_and_tr_about(tmp_path: Path, monkeypatch) -> None:
@@ -2809,6 +2837,8 @@ def test_tray_ctrl_m_toggle_and_portable_firefox_dir(tmp_path: Path, monkeypatch
         app.Destroy()
 
 
+
+
 def test_signed_in_comments_ignores_youchat_token(tmp_path: Path) -> None:
     from app.config import ConfigManager
     from app.youtube_service import YouTubeService
@@ -2880,6 +2910,730 @@ def test_signed_in_comments_ignores_youchat_token(tmp_path: Path) -> None:
     assert seen_continuations == ["TOK_TOP_COMMENTS", "TOK_NEW_COMMENTS"]
     assert len(top_items) == 1 and "TOK_TOP_COMMENTS" in top_items[0].text
     assert len(new_items) == 1 and "TOK_NEW_COMMENTS" in new_items[0].text
+
+
+def test_tts_dub_7z_extract_ctrl_space_batch_and_ytm_related(monkeypatch, tmp_path: Path):
+    import json as _json
+    import py7zr
+    from app.engine_updater import _safe_extract_7z
+    from app.i18n import _
+    from app.tts_dubbing import TTS_TRANSLATION_LANGUAGES, TtsVoice, discover_voices
+    from app.ui.details_dialogs import BatchSelectDownloadDialog
+    from app.ui.main_frame import MainFrame
+    from app.ui.settings_dialog import SettingsDialog
+    from app.youtube_service import VideoItem, YouTubeService
+
+    # 1. _safe_extract_7z extracts a real .7z archive even when named payload.bin (Windows 10 tar failure case)
+    src_file = tmp_path / "libmpv-2.dll"
+    src_file.write_bytes(b"MZ-TEST-DLL")
+    arc_bin = tmp_path / "payload.bin"
+    with py7zr.SevenZipFile(arc_bin, mode="w") as sz:
+        sz.write(src_file, arcname="mpv/libmpv-2.dll")
+    out_dir = tmp_path / "extracted_mpv"
+    _safe_extract_7z(arc_bin, out_dir)
+    assert (out_dir / "mpv" / "libmpv-2.dll").read_bytes() == b"MZ-TEST-DLL"
+
+    # 2. Target languages start strictly with az, tr, ru in that exact order
+    assert [code for code, _name in TTS_TRANSLATION_LANGUAGES[:3]] == ["az", "tr", "ru"]
+    assert len(TTS_TRANSLATION_LANGUAGES) >= 120
+
+    # 3. Voice list puts ALL multilingual voices together on top, then az -> tr -> ru -> others, including SAPI5
+    monkeypatch.setattr(
+        "app.tts_dubbing.fetch_and_cache_edge_voices",
+        lambda force_refresh=False: [
+            {"ShortName": "de-DE-KatjaNeural", "Locale": "de-DE", "Gender": "Female", "FriendlyName": "Katja"},
+            {"ShortName": "ru-RU-DmitryNeural", "Locale": "ru-RU", "Gender": "Male", "FriendlyName": "Dmitry"},
+            {"ShortName": "pt-BR-ThalitaMultilingualNeural", "Locale": "pt-BR", "Gender": "Female", "FriendlyName": "Thalita Multilingual"},
+            {"ShortName": "tr-TR-AhmetNeural", "Locale": "tr-TR", "Gender": "Male", "FriendlyName": "Ahmet"},
+            {"ShortName": "az-AZ-BabekNeural", "Locale": "az-AZ", "Gender": "Male", "FriendlyName": "Babek"},
+            {"ShortName": "en-US-AndrewMultilingualNeural", "Locale": "en-US", "Gender": "Male", "FriendlyName": "Andrew Multilingual"},
+        ],
+    )
+    monkeypatch.setattr(
+        "app.tts_dubbing.discover_sapi_voices",
+        lambda: [TtsVoice("sapi5:tok1", "sapi5", "tok1", "Gamat (Azerbaijani)", "az", "az", "", False)],
+    )
+    voices = discover_voices("all")
+    assert voices[0].is_multilingual and voices[1].is_multilingual
+    assert {v.raw_id for v in voices[:2]} == {"en-US-AndrewMultilingualNeural", "pt-BR-ThalitaMultilingualNeural"}
+    non_multi_langs = [v.lang_code for v in voices[2:]]
+    assert non_multi_langs[:4] == ["az", "az", "tr", "ru"]
+
+    # 4. Tray toggle wording reflects both minimize and restore across ru, tr, az, en
+    for loc_name in ("en", "ru", "tr", "az"):
+        loc_data = _json.loads((Path(__file__).resolve().parent.parent / "app" / "locales" / f"{loc_name}.json").read_text(encoding="utf-8"))
+        assert "/" in loc_data["menu.file.minimize_tray"]
+        assert "/" in loc_data["action.minimize_tray"]
+
+    # 5. YTM Related Music fetches MPTRt_ browseId cleanly
+    cfg = ConfigManager(tmp_path / "cfg_tts.json")
+    cfg.set(True, "legal", "accepted")
+    cfg.set("engine", "check_app_updates_on_start", False)
+    cfg.set("engine", "check_engines_on_start", False)
+    cfg.set("speech_announcements", False)
+    yt = YouTubeService(cfg)
+    calls: list[tuple[str, dict]] = []
+
+    def _fake_ytm(ep: str, payload: dict, auth_client=None, gl=None):
+        calls.append((ep, payload))
+        if ep == "next":
+            return {
+                "contents": {
+                    "singleColumnMusicWatchNextResultsRenderer": {
+                        "tabbedRenderer": {
+                            "watchNextTabbedResultsRenderer": {
+                                "tabs": [
+                                    {
+                                        "tabRenderer": {
+                                            "title": "Related",
+                                            "endpoint": {
+                                                "browseEndpoint": {
+                                                    "browseId": "MPTRt_TEST123",
+                                                    "browseEndpointContextSupportedConfigs": {
+                                                        "browseEndpointContextMusicConfig": {
+                                                            "pageType": "MUSIC_PAGE_TYPE_TRACK_RELATED"
+                                                        }
+                                                    },
+                                                }
+                                            },
+                                        }
+                                    }
+                                ]
+                            }
+                        }
+                    }
+                }
+            }
+        return {}
+
+    monkeypatch.setattr(yt, "_post_ytm", _fake_ytm)
+    monkeypatch.setattr(
+        yt,
+        "_fetch_ytm_browse_single",
+        lambda bid, start=1, page_size=50, auth_client=None: ([VideoItem("t1", "Similar Song", "https://youtube.com/watch?v=dQw4w9WgXcQ")], False)
+        if bid == "MPTRt_TEST123"
+        else ([], False),
+    )
+    rel_music, rel_more = yt.fetch_ytm_related_paged("dQw4w9WgXcQ", start=1, limit=20)
+    assert len(rel_music) == 1 and rel_music[0].title == "Similar Song" and rel_more is False
+
+    # 6. Ctrl+Space opens BatchSelectDownloadDialog for search results & SettingsDialog saves tts_dub
+    from app.accessibility import speaker
+    app = wx.App(False)
+    monkeypatch.setattr(speaker, "say", lambda *a, **kw: None)
+    opened_batches: list[str] = []
+    monkeypatch.setattr(BatchSelectDownloadDialog, "ShowModal", lambda self: (opened_batches.append(self.GetTitle()), wx.ID_CLOSE)[1])
+
+    try:
+        frame = MainFrame(cfg)
+        try:
+            frame._set_results([VideoItem("dQw4w9WgXcQ", "Test Song", "https://www.youtube.com/watch?v=dQw4w9WgXcQ")], announce=False)
+            frame._dispatch_action("toggle_mark_item")
+            assert len(opened_batches) == 1
+
+            sdlg = SettingsDialog(frame, cfg)
+            monkeypatch.setattr(sdlg, "EndModal", lambda rc: None)
+            try:
+                assert hasattr(sdlg, "tts_lang_choice")
+                assert hasattr(sdlg, "tts_voice_lang_choice")
+                assert sdlg.tts_engine_choice.GetCount() == 2
+                assert sdlg.tts_lang_choice.GetString(0).startswith("Azərbaycan")
+                assert sdlg.tts_lang_choice.GetString(1).startswith("Türkçe")
+                assert sdlg.tts_lang_choice.GetString(2).startswith("Русский")
+                # Selecting edge shows Multilingual first cleanly (no trailing numbers like '— 2')
+                sdlg.tts_engine_choice.SetSelection(0)  # edge
+                sdlg._on_tts_engine_changed()
+                assert sdlg._tts_voice_lang_codes[0][0] == "multilingual"
+                assert "7" not in sdlg._tts_voice_lang_codes[0][1]
+                assert all("— 2" not in lbl and " 2" not in lbl for _c, lbl in sdlg._tts_voice_lang_codes)
+                assert sdlg.tts_voice_choice.GetCount() == len(sdlg._tts_grouped_voices["multilingual"])
+                assert all(v.is_multilingual for v in sdlg._tts_voices)
+                # Switching to sapi5 hides online Refresh button
+                sdlg.tts_engine_choice.SetSelection(1)  # sapi
+                sdlg._on_tts_engine_changed()
+                assert sdlg.tts_refresh_btn.IsShown() is False
+                sdlg.tts_engine_choice.SetSelection(0)  # back to edge
+                sdlg._on_tts_engine_changed()
+                assert sdlg.tts_refresh_btn.IsShown() is True
+
+                sdlg.tts_lang_choice.SetSelection(1)  # tr
+                sdlg.tts_rate_spin.SetValue(25)
+                sdlg.tts_duck_spin.SetValue(30)
+                sdlg._on_save(wx.CommandEvent())
+                assert cfg.get("tts_dub", "target_lang") == "tr"
+                assert cfg.get("tts_dub", "rate") == 25
+                assert cfg.get("tts_dub", "duck_volume") == 30
+            finally:
+                sdlg.Destroy()
+
+            # Status dialog constructs cleanly & announces inactive status without crash
+            frame.Show(True)
+            frame._announce_tts_dub_status()
+            frame._open_tts_dub_status_dialog(focus_window=False)
+            assert frame._tts_dub_dialog is not None and frame._tts_dub_dialog.IsShown() is True
+
+            # Escape cancels TTS loading/dubbing even before player.has_media() is True, and Escape inside TtsDubStatusDialog stops playback/TTS
+            frame._tts_dub_next_force = True
+            frame._dispatch_action("stop_playback")
+            assert frame._tts_dub_next_force is False
+
+            stopped_via_dlg = []
+            orig_stop_cb = frame._tts_dub_dialog._on_cancel_cb
+            frame._tts_dub_dialog._on_cancel_cb = lambda: stopped_via_dlg.append(True)
+            frame._tts_dub_dialog._handle_escape()
+            assert stopped_via_dlg == [True]
+            assert frame._tts_dub_dialog.IsShown() is False
+            frame._tts_dub_dialog._on_cancel_cb = orig_stop_cb
+
+            # Startup crash logger writes FATAL traceback to error.log even when opt-in logging is disabled
+            import main as app_main
+            monkeypatch.setattr(app_main, "_base_app_dir", lambda: tmp_path)
+            crash_path = app_main.write_startup_crash_log("Startup test", RuntimeError("boom startup"))
+            assert crash_path.is_file()
+            crash_txt = crash_path.read_text(encoding="utf-8")
+            assert "[FATAL] Startup test: boom startup" in crash_txt
+        finally:
+            frame._quit_app()
+            frame._on_close(wx.CloseEvent(wx.wxEVT_CLOSE_WINDOW))
+            frame.Destroy()
+    finally:
+        app.Destroy()
+
+
+
+def test_volume_zero_clamp_and_engine_local_staging(tmp_path: Path, monkeypatch) -> None:
+    import subprocess as sp
+    import wx
+    from app.accessibility import speaker
+    from app.config import ConfigManager
+    from app.engine_updater import EngineComponentUpdate, _safe_extract_7z, install_engine_update
+    from app.ui.main_frame import MainFrame
+
+    cfg = ConfigManager(tmp_path / "cfg_vol_zero.json")
+    spoken: list[str] = []
+    monkeypatch.setattr(speaker, "say", lambda text, **_kw: spoken.append(str(text)))
+
+    app = wx.App(False)
+    try:
+        frame = MainFrame(cfg)
+        try:
+            frame.player.set_volume(5)
+            spoken.clear()
+            frame._action_volume(-5)
+            assert frame.player.get_volume() == 0
+            assert cfg.get("playback", "volume") == 0
+            assert spoken == ["0%"]
+
+            # Repeated Ctrl+Down at 0% must remain at 0% (never wrap to 75%) and stay silent
+            frame._action_volume(-5)
+            frame._action_volume(-5)
+            assert frame.player.get_volume() == 0
+            assert cfg.get("playback", "volume") == 0
+            assert spoken == ["0%"]
+
+            # apply_settings must preserve explicit 0% instead of falling back to 80%
+            frame.player.apply_settings()
+            assert frame.player.get_volume() == 0
+
+            # Turning volume back up announces again cleanly
+            frame._action_volume(5)
+            assert frame.player.get_volume() == 5
+            assert spoken == ["0%", "5%"]
+        finally:
+            frame._quit_app()
+            frame._on_close(wx.CloseEvent(wx.wxEVT_CLOSE_WINDOW))
+            frame.Destroy()
+    finally:
+        app.Destroy()
+
+
+    # Engine updater stages archives inside BIN_DIR and deletes staging folder afterwards
+    bin_dir = tmp_path / "app_bin"
+    ext_dir = tmp_path / "app_ext"
+    ver_file = tmp_path / "engine_versions.json"
+    monkeypatch.setattr("app.engine_updater.BIN_DIR", bin_dir)
+    monkeypatch.setattr("app.engine_updater.YTDLP_EXT_DIR", ext_dir)
+    monkeypatch.setattr("app.engine_updater.ENGINE_VERSIONS_FILE", ver_file)
+
+    download_parents: list[Path] = []
+    monkeypatch.setattr(
+        "app.engine_updater._download_file",
+        lambda _url, dest, timeout=120: (download_parents.append(dest.parent), dest.write_bytes(b"7z_BCJ2_BYTES")),
+    )
+    monkeypatch.setattr(
+        "app.engine_updater._safe_extract_7z",
+        lambda _arc, ext: (ext.mkdir(parents=True, exist_ok=True), (ext / "libmpv-2.dll").write_bytes(b"MZ_MPV")),
+    )
+
+    upd = EngineComponentUpdate(
+        key="libmpv",
+        name="libmpv",
+        current_version="old",
+        latest_version="20261210",
+        update_available=True,
+        download_url="https://example.invalid/mpv-dev-x86_64-20261210.7z",
+    )
+    install_engine_update(upd)
+    assert download_parents == [bin_dir / "_tmp_update_libmpv"]
+    assert not (bin_dir / "_tmp_update_libmpv").exists()
+    assert (bin_dir / "libmpv-2.dll").read_bytes() == b"MZ_MPV"
+
+    # _safe_extract_7z falls back through tar -> 7zr.exe when py7zr fails with BCJ2 error
+    fake_7z = tmp_path / "bcj2.7z"
+    fake_7z.write_bytes(b"BCJ2_ARCHIVE")
+    fallback_out = tmp_path / "bcj2_out"
+    fake_7zr_exe = bin_dir / "7zr.exe"
+    fake_7zr_exe.write_bytes(b"MZ" + b"\x00" * 100)
+
+    class _FailPy7zr:
+        def __init__(self, *_args, **_kwargs):
+            raise RuntimeError("BCJ2 filter is not supported by py7zr.")
+
+    monkeypatch.setattr("py7zr.SevenZipFile", _FailPy7zr)
+    monkeypatch.setattr("app.engine_updater._find_7zip_cli", lambda: None)
+    monkeypatch.setattr("app.engine_updater._ensure_7zr_binary", lambda timeout=60: fake_7zr_exe)
+
+    calls: list[list[str]] = []
+
+    def _fake_subproc_run(cmd, **_kwargs):
+        calls.append(list(cmd))
+        if cmd[0] == "tar":
+            return sp.CompletedProcess(cmd, 1, stdout="", stderr="tar failed")
+        if cmd[0] == str(fake_7zr_exe):
+            target_dll = fallback_out / "libmpv-2.dll"
+            target_dll.parent.mkdir(parents=True, exist_ok=True)
+            target_dll.write_bytes(b"MZ_7ZR_OK")
+            return sp.CompletedProcess(cmd, 0, stdout="Everything is Ok", stderr="")
+        return sp.CompletedProcess(cmd, 1, stdout="", stderr="unexpected")
+
+    monkeypatch.setattr("app.engine_updater.subprocess.run", _fake_subproc_run)
+    _safe_extract_7z(fake_7z, fallback_out)
+    assert any(c[0] == str(fake_7zr_exe) for c in calls)
+    assert (fallback_out / "libmpv-2.dll").read_bytes() == b"MZ_7ZR_OK"
+
+
+def test_ytdlp_reload_urllib3_tts_pitch_and_two_hotkeys(tmp_path: Path, monkeypatch) -> None:
+    import json
+    import urllib3.util.url
+    import wave
+    import wx
+    from app.accessibility import speaker
+    from app.config import ConfigManager, DEFAULT_CONFIG, DEFAULT_HOTKEYS
+    from app.hotkeys import ACTION_ORDER
+    from app.tts_dubbing import WinMciClipPlayer, _stretch_clip_preserve_pitch
+    from app.ui.main_frame import MainFrame
+    from app.ui.settings_dialog import SettingsDialog
+    from app.ytdlp_updater import reload_ytdlp
+
+    # 1. Hot-reloading yt_dlp twice never double-wraps urllib3 _PERCENT_RE (no Urllib3PercentREOverride.sub bug)
+    reload_ytdlp()
+    reload_ytdlp()
+    parsed = urllib3.util.url.parse_url("https://translate.googleapis.com/translate_a/single?q=hello%20world")
+    assert parsed.host == "translate.googleapis.com"
+    assert hasattr(urllib3.util.url._PERCENT_RE, "sub")
+
+    # 2. WinMciClipPlayer must never send MCI 'set ... speed' (prevents chipmunk child pitch)
+    mci_cmds: list[str] = []
+    monkeypatch.setattr("app.tts_dubbing._mci_send", lambda cmd: (mci_cmds.append(cmd), "")[1])
+    fake_mp3 = tmp_path / "voice.mp3"
+    fake_mp3.write_bytes(b"\xff\xfb\x90\x00" + b"\x00" * 64)
+    pl = WinMciClipPlayer()
+    pl.play(fake_mp3, volume=100, speed=1.65)
+    assert not any(" speed " in c.lower() for c in mci_cmds)
+    assert any(c.startswith("play ") for c in mci_cmds)
+
+    # 3. _stretch_clip_preserve_pitch runs FFmpeg atempo (preserving pitch) on real WAV audio
+    wav_in = tmp_path / "clip.wav"
+    with wave.open(str(wav_in), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(24000)
+        wf.writeframes(b"\x00\x00" * 24000)
+    wav_out = _stretch_clip_preserve_pitch(wav_in, 1.45)
+    if wav_out is not None:
+        with wave.open(str(wav_out), "rb") as wf_out:
+            dur_out = wf_out.getnframes() / float(wf_out.getframerate())
+        assert 0.55 <= dur_out <= 0.85
+
+    # 4. Only 2 TTS hotkeys exist, show_status_window defaults to False, and status key follows checkbox
+    assert "tts_dub_announce_status" not in DEFAULT_HOTKEYS
+    assert "tts_dub_announce_status" not in ACTION_ORDER
+    assert DEFAULT_HOTKEYS["toggle_tts_dub"]["shortcut"] == "F8"
+    assert DEFAULT_HOTKEYS["tts_dub_status_window"]["shortcut"] == "Shift+F8"
+    assert DEFAULT_CONFIG["tts_dub"]["show_status_window"] is False
+
+    cfg_path = tmp_path / "legacy_cfg.json"
+    cfg_path.write_text(
+        json.dumps(
+            {
+                "hotkeys": {
+                    "toggle_tts_dub": {"shortcut": "F8", "enabled": True},
+                    "tts_dub_announce_status": {"shortcut": "Shift+F8", "enabled": True},
+                    "tts_dub_status_window": {"shortcut": "Ctrl+F8", "enabled": True},
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    cfg = ConfigManager(cfg_path)
+    assert "tts_dub_announce_status" not in cfg.get("hotkeys", default={})
+
+    spoken: list[str] = []
+    monkeypatch.setattr(speaker, "say", lambda text, **_kw: spoken.append(str(text)))
+
+    app = wx.App(False)
+    try:
+        frame = MainFrame(cfg)
+        try:
+            # With show_status_window=False (default), status action speaks without opening dialog
+            spoken.clear()
+            frame._handle_tts_dub_status_action()
+            assert len(spoken) == 1
+            assert frame._tts_dub_dialog is None
+
+            # Settings checkbox defaults to False and enabling it makes status action open the log dialog
+            sdlg = SettingsDialog(frame, cfg)
+            try:
+                assert sdlg.tts_show_status_cb.GetValue() is False
+            finally:
+                sdlg.Destroy()
+
+            cfg.set("tts_dub", "show_status_window", True)
+            frame._handle_tts_dub_status_action()
+            assert frame._tts_dub_dialog is not None and frame._tts_dub_dialog.IsShown() is True
+        finally:
+            frame._quit_app()
+            frame._on_close(wx.CloseEvent(wx.wxEVT_CLOSE_WINDOW))
+            frame.Destroy()
+    finally:
+        app.Destroy()
+
+
+
+def test_multilingual_voices_ssml_sync_start_and_quiet_status(tmp_path: Path, monkeypatch) -> None:
+    import json
+    import wx
+    from app.accessibility import speaker
+    from app.config import ConfigManager
+    from app.tts_dubbing import (
+        discover_voices,
+        fetch_and_cache_edge_voices,
+        synthesize_cue_to_file,
+    )
+    from app.ui.main_frame import MainFrame
+    from app.youtube_service import VideoItem
+
+    # 1. fetch_and_cache_edge_voices merges hidden German/French/Italian multilingual voices even with stale cache
+    cache_file = tmp_path / "tts_edge_voices.json"
+    cache_file.write_text(
+        json.dumps([{"ShortName": "en-US-AvaMultilingualNeural", "Locale": "en-US", "Gender": "Female", "FriendlyName": "Ava"}]),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr("app.tts_dubbing.TTS_VOICES_CACHE_FILE", cache_file)
+    voices = discover_voices("edge", force_refresh_edge=False)
+    multi_ids = {v.id for v in voices if v.is_multilingual}
+    for expected in (
+        "edge:en-US-AvaMultilingualNeural",
+        "edge:de-DE-SeraphinaMultilingualNeural",
+        "edge:de-DE-FlorianMultilingualNeural",
+        "edge:fr-FR-VivienneMultilingualNeural",
+        "edge:fr-FR-RemyMultilingualNeural",
+        "edge:it-IT-GiuseppeMultilingualNeural",
+    ):
+        assert expected in multi_ids
+
+    # 2. synthesize_cue_to_file injects target_lang xml:lang in SSML and retries/falls back cleanly on NoAudioReceived
+    seen_ssmls: list[tuple[str, str]] = []
+    import edge_tts.communicate as _comm_mod
+
+    class _FakeComm:
+        def __init__(self, text: str, voice: str, rate: str = "+0%"):
+            self.voice = voice
+            self.ssml = _comm_mod.mkssml(
+                type("_TC", (), {"voice": voice, "pitch": "+0Hz", "rate": rate, "volume": "+0%"})(),
+                text,
+            )
+
+        async def save(self, dest: str) -> None:
+            seen_ssmls.append((self.voice, self.ssml))
+            if self.voice == "de-DE-SeraphinaMultilingualNeural":
+                raise RuntimeError("NoAudioReceived")
+            Path(dest).write_bytes(b"FAKE_MP3_" + b"0" * 128)
+
+    monkeypatch.setattr("edge_tts.Communicate", _FakeComm)
+    out_mp3 = synthesize_cue_to_file(
+        "Привет",
+        voice_id="edge:de-DE-SeraphinaMultilingualNeural",
+        out_dir=tmp_path,
+        stem="ru_fallback",
+        rate_pct=10,
+        target_lang="ru",
+    )
+    assert out_mp3.is_file()
+    assert seen_ssmls[0][0] == "de-DE-SeraphinaMultilingualNeural"
+    assert "xml:lang='ru-RU'" in seen_ssmls[0][1]
+    assert seen_ssmls[-1][0] == "en-US-AvaMultilingualNeural"
+
+    # 3. Start-paused sync: video stays paused until TTS dubbing reaches 'ready', and progress phases stay quiet
+    cfg = ConfigManager(tmp_path / "sync_cfg.json")
+    spoken: list[str] = []
+    monkeypatch.setattr(speaker, "say", lambda text, **_kw: spoken.append(str(text)))
+
+    app = wx.App(False)
+    try:
+        frame = MainFrame(cfg)
+        try:
+            play_calls: list[dict] = []
+            paused_state = [False]
+
+            def _fake_play_stream(primary_url, audio_url=None, headers=None, title="", audio_only=False, start_pos=None, start_paused=False):
+                play_calls.append({"start_paused": start_paused})
+                paused_state[0] = bool(start_paused)
+
+            monkeypatch.setattr(frame.player, "play_stream", _fake_play_stream)
+            monkeypatch.setattr(frame.player, "has_media", lambda: bool(play_calls))
+            monkeypatch.setattr(frame.player, "is_paused", lambda: paused_state[0])
+            monkeypatch.setattr(frame.player, "set_paused", lambda p: (paused_state.__setitem__(0, bool(p)), paused_state[0])[1])
+            monkeypatch.setattr(frame.tts_dub, "start", lambda *_a, **_kw: None)
+
+            frame._current_item = VideoItem(
+                video_id="X55boNxxcr8",
+                title="Test",
+                url="https://www.youtube.com/watch?v=X55boNxxcr8",
+                item_type="video",
+            )
+            frame._tts_dub_next_force = True
+            frame._start_mpv_playback("http://fake/stream", None, {}, "Test", True, start_paused=True)
+            assert play_calls[-1]["start_paused"] is True
+            assert paused_state[0] is True
+            assert frame._tts_waiting_for_ready is True
+
+            # Status chatter during loading/translating/synthesizing must stay silent
+            spoken.clear()
+            frame._on_tts_dub_status("loading_subtitles")
+            frame._on_tts_dub_status("translating")
+            frame._on_tts_dub_status("synthesizing")
+            app.ProcessPendingEvents()
+            assert spoken == []
+            assert paused_state[0] is True
+
+            # Ready unpauses playback in sync cleanly and still stays quiet
+            frame._on_tts_dub_status("ready")
+            app.ProcessPendingEvents()
+            assert paused_state[0] is False
+            assert frame._tts_waiting_for_ready is False
+            assert spoken == []
+        finally:
+            frame._quit_app()
+            frame._on_close(wx.CloseEvent(wx.wxEVT_CLOSE_WINDOW))
+            frame.Destroy()
+    finally:
+        app.Destroy()
+
+
+def test_v210_sapi32_unhurried_finish_after_video_and_docs(tmp_path: Path, monkeypatch) -> None:
+    import time
+    import wave
+    import wx
+    from app.config import ConfigManager
+    from app.tts_dubbing import (
+        SubtitleCue,
+        TtsVoice,
+        discover_sapi_voices,
+        format_voice_label,
+        synthesize_cue_to_file,
+    )
+    from app.ui.main_frame import MainFrame
+    from app.ui.settings_dialog import SettingsDialog
+    from app.version import APP_VERSION
+    from app.youtube_service import VideoItem
+
+    # 1. Version bumped to 2.1.0 and release notes + 4 guides mention 2.1.0 and Experimental TTS
+    assert APP_VERSION == "2.1.0"
+    root = Path(__file__).resolve().parent.parent
+    rel_txt = (root / "RELEASE_NOTES.md").read_text(encoding="utf-8")
+    for tag in ("[lang:ru]", "[lang:tr]", "[lang:en]", "[lang:az]", "2.1.0"):
+        assert tag in rel_txt
+    for fname, word in (
+        ("help_ru.html", "Экспериментальная"),
+        ("help_en.html", "Experimental"),
+        ("help_tr.html", "Deneysel"),
+        ("help_az.html", "Eksperimental"),
+        ("whatsnew_ru.html", "Экспериментальная"),
+        ("whatsnew_en.html", "Experimental"),
+        ("whatsnew_tr.html", "Deneysel"),
+        ("whatsnew_az.html", "Eksperimental"),
+    ):
+        htxt = (root / "app" / "docs" / fname).read_text(encoding="utf-8")
+        assert "2.1.0" in htxt and word in htxt
+
+    # 2. 32-bit SAPI5 voices format cleanly, synthesize real WAV via SysWOW64 cscript, and load in SettingsDialog
+    s32 = TtsVoice(
+        id=r"sapi32:HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Speech\Voices\Tokens\RHVoice-elena",
+        engine="sapi32",
+        raw_id=r"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Speech\Voices\Tokens\RHVoice-elena",
+        name="Elena (Russian)",
+        locale="ru",
+        lang_code="ru",
+        gender="Female",
+        is_multilingual=False,
+    )
+    assert format_voice_label(s32) == "Elena (Russian) (SAPI5 32-bit)"
+    wav32 = synthesize_cue_to_file(
+        "Тест голоса",
+        voice_id=r"sapi32:HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Speech\Voices\Tokens\TTS_MS_RU-RU_IRINA_11.0",
+        out_dir=tmp_path,
+        stem="sapi32_test",
+        rate_pct=10,
+    )
+    assert wav32.is_file() and wav32.stat().st_size > 1000
+
+    # Verify live 32-bit COM enumeration discovers TokenEnums voices (such as ElnurTTS if installed on host)
+    live_sapi = discover_sapi_voices()
+    live_sapi32_ids = {v.raw_id.lower(): v for v in live_sapi if v.engine == "sapi32"}
+    elnur_tok = r"hkey_local_machine\software\microsoft\speech\voices\tokenenums\elnurtts\elnur"
+    if elnur_tok in live_sapi32_ids:
+        assert live_sapi32_ids[elnur_tok].lang_code == "az"
+
+    # Verify discover_sapi_voices also preserves WOW6432Node fallback tokens when COM enumeration returns empty
+    import winreg
+
+    orig_open = winreg.OpenKey
+    orig_enum = winreg.EnumKey
+    orig_qinfo = winreg.QueryInfoKey
+    orig_qval = winreg.QueryValueEx
+
+    class _FakeKey:
+        def __init__(self, kind: str):
+            self.kind = kind
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_a):
+            return False
+
+    def _fake_open(hive, subkey, reserved=0, access=0):
+        if hive == winreg.HKEY_LOCAL_MACHINE and subkey == r"SOFTWARE\Microsoft\Speech\Voices\Tokens" and (access & winreg.KEY_WOW64_32KEY):
+            return _FakeKey("root32")
+        if isinstance(hive, _FakeKey) and hive.kind == "root32" and subkey == "RHVoice-32Only":
+            return _FakeKey("tok32")
+        if isinstance(hive, _FakeKey) and hive.kind == "tok32" and subkey == "Attributes":
+            return _FakeKey("attr32")
+        return orig_open(hive, subkey, reserved, access)
+
+    def _fake_qval(k, val):
+        kind = getattr(k, "kind", "")
+        if kind == "tok32":
+            if val == "":
+                return ("RHVoice Elena 32-bit", 1)
+            raise OSError("missing")
+        if kind == "attr32":
+            if val == "Language":
+                return ("419", 1)
+            if val == "Gender":
+                return ("Female", 1)
+            raise OSError("missing")
+        return orig_qval(k, val)
+
+    monkeypatch.setattr(winreg, "OpenKey", _fake_open)
+    monkeypatch.setattr(winreg, "QueryInfoKey", lambda k: (1, 0, 0) if getattr(k, "kind", "") == "root32" else orig_qinfo(k))
+    monkeypatch.setattr(winreg, "EnumKey", lambda k, i: "RHVoice-32Only" if getattr(k, "kind", "") == "root32" else orig_enum(k, i))
+    monkeypatch.setattr(winreg, "QueryValueEx", _fake_qval)
+
+    found_sapi = discover_sapi_voices()
+    assert any(v.engine == "sapi32" and "RHVoice-32Only" in v.id and v.lang_code == "ru" for v in found_sapi)
+
+    cfg = ConfigManager(tmp_path / "v210_cfg.json")
+    cfg.set("tts_dub", "engine_filter", "sapi")
+    cfg.set("tts_dub", "voice_lang", "ru")
+    cfg.set("tts_dub", "voice_id", s32.id)
+    cfg.set("tts_dub", "auto_fit", False)
+
+    app = wx.App(False)
+    try:
+        frame = MainFrame(cfg)
+        try:
+            sdlg = SettingsDialog(frame, cfg)
+            try:
+                assert sdlg._current_tts_engine_filter() == "sapi"
+                assert sdlg.tts_auto_fit_cb.GetValue() is False
+            finally:
+                sdlg.Destroy()
+
+            # 3. With auto_fit=False, notify_video_ended keeps dubbing alive & reads remaining phrases at chosen speed,
+            #    supports Space pause/resume after video EOF, and triggers deferred EOF once translation finishes.
+            dub = frame.tts_dub
+            with dub._lock:
+                dub._session_id += 1
+                sess = dub._session_id
+                dub._active = True
+                dub._stage = "playing"
+                dub._cues = [
+                    SubtitleCue(0.0, 1.0, "First", True),
+                    SubtitleCue(1.0, 2.0, "Second", True),
+                ]
+                c_wav1 = tmp_path / "c1.wav"
+                c_wav2 = tmp_path / "c2.wav"
+                for wp in (c_wav1, c_wav2):
+                    with wave.open(str(wp), "wb") as wf:
+                        wf.setnchannels(1)
+                        wf.setsampwidth(2)
+                        wf.setframerate(8000)
+                        wf.writeframes(b"\x00\x00" * 400)
+                dub._synth_cache = {0: (c_wav1, 0.05), 1: (c_wav2, 0.05)}
+
+            monkeypatch.setattr(frame.player, "has_media", lambda: False)
+            cur_vol = [70]
+            vol_changes: list[int] = []
+            monkeypatch.setattr(frame.player, "get_volume", lambda: cur_vol[0])
+            monkeypatch.setattr(frame.player, "set_volume", lambda v: (cur_vol.__setitem__(0, int(v)), vol_changes.append(int(v)), int(v))[2])
+
+            # Constant session video volume drops ONCE to 30% (not pulsing per phrase) and restores 70% cleanly on stop
+            cfg.set("tts_dub", "duck_volume", 30)
+            dub._apply_ducking(True)
+            dub._apply_ducking(True)
+            assert vol_changes == [30]
+            dub._apply_ducking(False)
+            assert vol_changes == [30, 70]
+            vol_changes.clear()
+
+            mci_plays: list[Path] = []
+            monkeypatch.setattr("app.tts_dubbing.WinMciClipPlayer.play", lambda self_m, p, volume=100, speed=1.0: mci_plays.append(p))
+            monkeypatch.setattr("app.tts_dubbing.WinMciClipPlayer.is_playing", lambda self_m: False)
+
+            eof_called: list[bool] = []
+            monkeypatch.setattr(frame, "_handle_playback_eof", lambda: eof_called.append(True))
+
+            frame._current_item = VideoItem(video_id="v1", title="Short Video", url="https://youtube.com/watch?v=v1", item_type="video")
+            frame._sync_player_ui("eof")
+            assert frame._tts_deferred_eof is True
+            assert dub.is_finishing_after_video() is True
+            assert eof_called == []
+
+            assert dub.toggle_manual_pause() is True
+            assert dub.toggle_manual_pause() is False
+
+            dub._launch_playback_workers(sess)
+            for _ in range(40):
+                app.ProcessPendingEvents()
+                if eof_called:
+                    break
+                time.sleep(0.05)
+            assert len(mci_plays) == 2
+            assert vol_changes == []
+            assert eof_called == [True]
+        finally:
+            frame._quit_app()
+            frame._on_close(wx.CloseEvent(wx.wxEVT_CLOSE_WINDOW))
+            frame.Destroy()
+    finally:
+        app.Destroy()
+
+
+
+
+
 
 
 

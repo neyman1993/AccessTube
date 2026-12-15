@@ -40,8 +40,8 @@ class TechnicalErrorLogger:
         self._logger.addHandler(handler)
         self._handler = handler
 
-    def log_error(self, context: str, exc: BaseException | str) -> None:
-        if not self.enabled:
+    def log_error(self, context: str, exc: BaseException | str, force: bool = False) -> None:
+        if not self.enabled and not force:
             return
         with self._lock:
             try:
@@ -64,7 +64,7 @@ class TechnicalErrorLogger:
         def _sys_hook(exc_type, exc_value, exc_tb) -> None:
             if issubclass(exc_type, Exception):
                 try:
-                    self.log_error("Unhandled exception", exc_value)
+                    self.log_error("Unhandled exception", exc_value, force=True)
                 except Exception:
                     pass
             orig_sys_hook(exc_type, exc_value, exc_tb)

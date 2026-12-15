@@ -1,4 +1,15 @@
 [lang:ru]
+### Что нового в версии 2.1.0 (**AccessTube**):
+- **Голосовая озвучка субтитров с переводом (TTS — *экспериментальная функция*)**:
+  - **2 движка озвучки на выбор**: онлайн-голоса **Microsoft Neural** (включая 12 мультиязычных голосов: `Ava`, `Andrew`, `Brian`, `Emma`, `William`, немецкие `Seraphina` / `Florian`, французские `Vivienne` / `Remy`, итальянский `Giuseppe`, `Hyunsu`, `Thalita`) и офлайн-голоса **Windows SAPI5 (поддерживаются как 64-битные, так и 32-битные голоса, например RHVoice) и OneCore**
+  - **Удобный выбор языков**: в списке языков перевода первыми идут **Азербайджанский**, **Турецкий** и **Русский**; в списке языков голоса наверху выделен пункт **Мультиязычные** (только мультиязычные голоса)
+  - **Точный синхронный старт и естественный тембр**: при запуске с озвучкой видео удерживается на паузе до готовности первых реплик, затем запускается синхронно с переводом; ускорение длинных реплик выполняется через `FFmpeg atempo` с сохранением естественного взрослого тембра (без искажения высоты тона)
+  - **Режим спокойного чтения до конца (как в LingvoTube)**: если снять флажок ускорения под тайминг видео, озвучка читает строго с выбранной скоростью, не пропускает фразы и продолжает дочитывать перевод даже после окончания ролика (до завершения перевода, нажатия `Esc` / `F8` или `Пробел` для паузы)
+  - **Минимум шума и 2 горячие клавиши**: остались `F8` (вкл/выкл озвучку) и `Shift+F8` (по умолчанию тихо озвучивает текущее состояние без открытия окна; если в Настройках включён флажок «Открывать окно журнала озвучки», открывает живое окно журнала); промежуточные шаги загрузки больше не проговариваются автоматически
+- **Множественный выбор (`Ctrl+Space`) во всех списках поиска**: во вкладках YouTube и YouTube Music нажатие `Ctrl+Space` открывает диалог выбора с флажками, кнопками *Отметить все / Снять все* и пакетным скачиванием аудио/видео
+- **Обновление движков в папке программы и поддержка `libmpv` BCJ2**: архивы `libmpv` (включая новое сжатие `BCJ2`), `FFmpeg`, `QuickJS` и `yt-dlp-ejs` теперь скачиваются, распаковываются и очищаются внутри папки `bin/` без временной папки `%TEMP%`; встроенный `yt-dlp` обновлён до `2026.12.12`, исправлена ошибка `Urllib3PercentREOverride` после горячего обновления `yt-dlp`
+- **Чистые меню YouTube Music, громкость до 0% и журнал запусков `error.log`**: в контекстном меню YouTube Music убран лишний пункт про видео-радио, добавлена **Похожая музыка** и лаконичное **Описание...**; исправлено поведение громкости на `0%` (при `Ctrl+Вниз` на нуле останавливается и не перескакивает обратно на `75%`); при критической ошибке старта подробности всегда пишутся в `error.log`
+
 ### Что нового в версии 2.0.5 (**AccessTube**):
 - **Исправлена загрузка комментариев при входе в аккаунт Google**: в авторизованных ответах YouTube появились токены ИИ-ассистента `PAyouchat` перед разделом комментариев; теперь токен продолжения берётся строго из `engagement-panel-comments-section` / `comment-item-section` (включая сортировку «Сначала популярные / Сначала новые»)
 
@@ -43,6 +54,17 @@
 - **Умные загрузки и опции истории**: автоматический пропуск уже скачанных видео (`download_archive`), а также выключенные по умолчанию опции вшивания обложки/тегов и синхронизации истории просмотров с YouTube
 
 [lang:tr]
+### Sürüm 2.1.0 yenilikleri (**AccessTube**):
+- **Sesli Altyazı Çevirisi / Dublaj (TTS — *Deneysel Özellik*)**:
+  - **2 Seslendirme Motoru**: çevrimiçi **Microsoft Neural** sesleri (12 çok dilli ses dahil: `Ava`, `Andrew`, `Brian`, `Emma`, `William`, Almanca `Seraphina` / `Florian`, Fransızca `Vivienne` / `Remy`, İtalyanca `Giuseppe`, `Hyunsu`, `Thalita`) ve çevrimdışı **Windows SAPI5 (hem 64-bit hem 32-bit sesler desteklenir, ör. RHVoice) / OneCore**
+  - **Kolay Dil ve Ses Seçimi**: çeviri hedef dili listesinin en başında **Azərbaycan**, **Türkçe** ve **Русский** yer alır; ses dili listesinin başında yalnızca çok dilli sesleri filtreleyen **Çok Dilli** grubu bulunur
+  - **Tam Senkron Başlangıç ve Doğal Ses Tonu**: seslendirme açıkken video ilk cümleler hazırlanana kadar duraklatılmış bekler ve çeviriyle aynı anda başlar; uzun cümleler için hızlandırma artık ses tonunu inceltmeden `FFmpeg atempo` ile yapılır
+  - **Video Bitse Bile Okumayı Tamamlama Modu**: hızlandırma onay kutusunu kaldırdığınızda seslendirme yalnızca belirttiğiniz hızda okur, cümle atlamaz ve video sona erse bile çeviri bitene kadar (veya `Esc` / `F8` durdurma ya da `Space` duraklatma komutu verene kadar) okumaya devam eder
+  - **2 Kısayol ve İsteğe Bağlı Günlük Penceresi**: `F8` (aç/kapat) ve `Shift+F8` (varsayılan olarak yalnızca o an ne olduğunu seslendirir; Ayarlar'daki günlük kutucuğu işaretlenirse canlı günlük penceresini açar); ara aşamalar otomatik seslendirilerek dikkati dağıtmaz
+- **Tüm Arama Listelerinde Çoklu Seçim (`Ctrl+Space`)**: tıpkı kanallarda olduğu gibi tüm YouTube ve YouTube Music arama/liste sonuçlarında `Ctrl+Space` ile onay kutulu toplu seçim ve indirme penceresi açılır
+- **Program Klasörü İçinde Motor Güncelleme ve `libmpv` BCJ2 Desteği**: yardımcı motorlar (`libmpv`, `FFmpeg`, `QuickJS`, `yt-dlp-ejs`) `%TEMP%` yerine doğrudan `bin/` içinde indirilip çıkarılır ve geçici arşiv hemen silinir; gömülü `yt-dlp` `2026.12.12` sürümüne güncellendi ve sıcak güncelleme sonrası oluşan `Urllib3PercentREOverride` hatası giderildi
+- **Sade YouTube Music Menüsü, %0 Ses Düzeltmesi ve `error.log`**: YouTube Music bağlam menüsünde gereksiz video seçenekleri yerine **Benzer Müzikler** ve **Açıklama...** sunulur; `Ctrl+Aşağı` tuşu %0 ses düzeyinde durur ve sayı tekrarlamaz; başlangıç hataları `error.log` dosyasına kaydedilir
+
 ### Sürüm 2.0.5 yenilikleri (**AccessTube**):
 - **Google Hesabı ile Girişte Yorumların Yüklenmemesi Düzeltildi**: oturum açıkken YouTube yanıtında yorumlardan önce yer alan `PAyouchat` devam token'ı yerine artık doğrudan `engagement-panel-comments-section` / `comment-item-section` bölümünden yorum token'ı alınır (En Popüler ve En Yeni sıralamaları dahil)
 
@@ -87,6 +109,17 @@
 - **İndirme Arşivi, Kapak/Etiket ve Geçmiş Eşitleme**: indirilenleri atlama ve varsayılan kapalı etiket/kapak gömme ile YouTube izleme geçmişi eşitleme seçenekleri
 
 [lang:en]
+### What's new in v2.1.0 (**AccessTube**):
+- **Subtitle Voiceover Translation (TTS — *Experimental Feature*)**:
+  - **Two Voice Engines**: online **Microsoft Neural** voices (including 12 multilingual personas: `Ava`, `Andrew`, `Brian`, `Emma`, `William`, German `Seraphina` / `Florian`, French `Vivienne` / `Remy`, Italian `Giuseppe`, `Hyunsu`, `Thalita`) and offline **Windows SAPI5 (both 64-bit and 32-bit voices supported) / OneCore**
+  - **Prioritized Language & Multilingual Filtering**: translation target languages place **Azerbaijani**, **Turkish**, and **Russian** first; **Multilingual** appears at the top of the voice language selector showing multilingual voices cleanly
+  - **Lockstep Start & Natural Pitch**: playback holds paused until the opening translated phrases are synthesized so speech starts in sync from `0:00`, and `FFmpeg atempo` handles speed fitting without raising vocal pitch
+  - **Unhurried Finish-Reading Mode (LingvoTube-style)**: unchecking *"Speed up long cues to fit subtitles"* keeps your exact configured speech rate, never skips behind-schedule phrases, and keeps reading remaining translated phrases even after the video ends (until finished, `Esc` / `F8`, or `Space` to pause/resume)
+  - **Two Shortcuts & Opt-In Log Window**: simplified to `F8` (toggle voiceover) and `Shift+F8` (speaks live status without popping up a window by default; enable the log window checkbox in Settings to open the live window instead), with silent background stage progress
+- **Multi-Select (`Ctrl+Space`) in All Search Results**: pressing `Ctrl+Space` in any YouTube or YouTube Music list opens the checkbox batch-selection and download dialog
+- **In-App Engine Updates & `libmpv` BCJ2 Support**: `libmpv` (including BCJ2 `.7z` archives), `FFmpeg`, `QuickJS`, and `yt-dlp-ejs` stage inside `bin/` without touching `%TEMP%` and clean up archives immediately; bundled `yt-dlp` updated to `2026.12.12`, fixing `Urllib3PercentREOverride` after hot-reloads
+- **Refined YouTube Music Context Menu, Zero-Volume Clamp & Crash Logging**: replaced redundant YTM items with **Related Music** and **Description...**, fixed `Ctrl+Down` at `0%` volume jumping back up or repeating announcements, and added `error.log` crash capture on startup failures
+
 ### What's new in v2.0.5 (**AccessTube**):
 - **Fixed Comments Loading When Signed in with Google**: authenticated YouTube `next` responses now include `PAyouchat` assistant continuation tokens ahead of comments; comment extraction now targets `engagement-panel-comments-section` / `comment-item-section` directly (including Top and Newest sort headers)
 
@@ -131,6 +164,17 @@
 - **Download Archive Skip & Opt-In Tags / History Sync**: skips already-downloaded videos, plus off-by-default metadata/cover embedding and YouTube Watch History sync
 
 [lang:az]
+### 2.1.0 versiyasındakı yeniliklər (**AccessTube**):
+- **Altyazıların Səsli Tərcüməsi / Dublyaj (TTS — *Eksperimental funksiya*)**:
+  - **2 Səsləndirmə Mühərriki**: onlayn **Microsoft Neural** səsləri (12 çoxdilli səs daxil olmaqla: `Ava`, `Andrew`, `Brian`, `Emma`, `William`, alman `Seraphina` / `Florian`, fransız `Vivienne` / `Remy`, italyan `Giuseppe`, `Hyunsu`, `Thalita`) və oflayn **Windows SAPI5 (həm 64-bit, həm də 32-bit səslər dəstəklənir, məs. RHVoice) / OneCore**
+  - **Prioritet Dillər və Çoxdilli Filtr**: tərcümə dilinin başında **Azərbaycan**, **Türkçe** və **Русский** yerləşir; səs dili siyahısının əvvəlində yalnız çoxdilli səsləri göstərən **Çoxdilli** bölməsi var
+  - **Sinxron Başlanğıc və Təbii Səs Tembrı**: səsləndirmə aktiv olduqda ilk cümlələr hazırlanana qədər video pauzada saxlanır və tərcümə ilə eyni anda başlayır; sürətləndirmə səs tonunu incəltmədən `FFmpeg atempo` ilə icra olunur
+  - **Video Bitsə Belə Oxumağı Tamamlama Rejimi**: sürətləndirmə xanası işarəsiz olduqda səsləndirmə yalnız seçilmiş sürətdə oxuyur, cümlələri ötürmür və video bitsə belə tərcümə tamamlanana qədər (və ya `Esc` / `F8` dayandırma, `Space` fasilə əmri verilənə qədər) oxumağa davam edir
+  - **2 Qısayol və İstəyə Bağlı Jurnal Pəncərəsi**: `F8` (qoş/söndür) və `Shift+F8` (susmaya görə pəncərə açmadan cari vəziyyəti səsləndirir; Tənzimləmələrdə jurnal qutusu işarələnsə canlı jurnal pəncərəsini açır)
+- **Bütün Axtarış Siyahılarında Çoxlu Seçim (`Ctrl+Space`)**: YouTube və YouTube Music axtarış nəticələrində `Ctrl+Space` ilə işarələmə və toplu yükləmə pəncərəsi açılır
+- **Proqram Qovluğunda Mühərrik Yenilənməsi və `libmpv` BCJ2 Dəstəyi**: köməkçi mühərriklər `%TEMP%` əvəzinə birbaşa `bin/` daxilində endirilib açılır və arxivlər silinir; daxili `yt-dlp` `2026.12.12` versiyasına yenilənib və isti yenilənmədən sonrakı `Urllib3PercentREOverride` xətası aradan qaldırılıb
+- **YTM Menyusu, 0% Səs Düzəlişi və `error.log`**: YouTube Music kontekst menyusuna **Oxşar Musiqilər** və **Təsvir...** əlavə edilib; `Ctrl+Aşağı` 0%-də dayanır və rəqəmi təkrarlamır; başlanğıc xətaları `error.log` faylına yazılır
+
 ### 2.0.5 versiyasındakı yeniliklər (**AccessTube**):
 - **Google Hesabı ilə Girişdə Şərhlərin Yüklənməsi Düzəldildi**: hesabla giriş edildikdə YouTube cavabında şərhlərdən əvvəl gələn `PAyouchat` tokeni əvəzinə indi birbaşa `engagement-panel-comments-section` / `comment-item-section` bölməsindən şərh tokeni götürülür (Ən populyar və Ən yeni sıralama daxil)
 

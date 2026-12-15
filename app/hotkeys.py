@@ -71,6 +71,8 @@ ACTION_ORDER: tuple[str, ...] = (
     "goto_time",
     "bookmark_add",
     "bookmarks_list",
+    "toggle_tts_dub",
+    "tts_dub_status_window",
 )
 
 GLOBAL_HOTKEY_ORDER: tuple[str, ...] = (

@@ -13,6 +13,24 @@
   <h1>Yeniliklər (Bütün versiyalar) — AccessTube</h1>
   <p>Hazırlayan: <strong>Neyman Agayev</strong> (<a href="mailto:neyman.agayev@gmail.com">neyman.agayev@gmail.com</a>)</p>
 
+  <h2>Versiya 2.1.0 — AccessTube</h2>
+  <ul>
+    <li><strong>Altyazıların Səsli Tərcüməsi / Dublyaj (TTS — <em>Eksperimental funksiya</em>):</strong>
+      <ul>
+        <li><strong>2 Səsləndirmə Mühərriki:</strong> onlayn <strong>Microsoft Neural</strong> səsləri (<strong>12 çoxdilli səs</strong> daxil: <code>Ava</code>, <code>Andrew</code>, <code>Brian</code>, <code>Emma</code>, <code>William</code>, alman <code>Seraphina</code> və <code>Florian</code>, fransız <code>Vivienne</code> və <code>Remy</code>, italyan <code>Giuseppe</code>, <code>Hyunsu</code>, <code>Thalita</code>) və oflayn <strong>Windows SAPI5 (həm 64-bit, həm 32-bit səslər və <code>TokenEnums</code> məs. Elnur TTS / RHVoice) və OneCore</strong>.</li>
+        <li><strong>Prioritet Dillər və Çoxdilli Filtr:</strong> tərcümə dilinin başında <strong>Azərbaycan</strong>, <strong>Türkçe</strong> və <strong>Русский</strong> yer alır; səs dili siyahısının əvvəlində yalnız çoxdilli səsləri göstərən <strong>Çoxdilli</strong> qrupu var.</li>
+        <li><strong>Sinxron Başlanğıc və Təbii Səs Tembrı:</strong> ilk cümlələr hazırlanana qədər video pauzada saxlanır və tərcümə ilə eyni anda başlayır; sürətləndirmə səs tonunu incəltmədən <code>FFmpeg atempo</code> ilə icra olunur.</li>
+        <li><strong>Video Bitsə Belə Tamamlama Rejimi (LingvoTube üslubu):</strong> sürətləndirmə xanası götürüldükdə yalnız seçdiyiniz sürətdə oxuyur, cümlələri ötürmür və video bitsə belə tərcümə tamamlanana qədər (və ya <code>Space</code> fasilə, <code>Esc</code> / <code>F8</code> dayandırma basılana qədər) oxumağa davam edir.</li>
+        <li><strong>Səsləndirmə Zamanı Sabit Video Səsi (%):</strong> videonun səsi seans boyu təyin etdiyiniz səviyyədə (susmaya görə <code>30%</code>) sabit qalır, cümlə aralarında qalxıb-enmir və dayandıqda əvvəlki səviyyəyə qayıdır.</li>
+        <li><strong>2 Qısayol və Sakit İş Rejimi:</strong> <code>F8</code> (qoş/söndür) və <code>Shift+F8</code> (susmaya görə pəncərə açmadan cari vəziyyəti səsləndirir; jurnal pəncərəsi Tənzimləmələrdən istəyə bağlı aktiv edilir).</li>
+      </ul>
+    </li>
+    <li><strong>Bütün Axtarış Siyahılarında Çoxlu Seçim (<code>Ctrl+Space</code>):</strong> YouTube və YouTube Music axtarış nəticələrində <code>Ctrl+Space</code> ilə işarələmə və toplu yükləmə pəncərəsi açılır.</li>
+    <li><strong>Proqram Qovluğunda Mühərrik Yenilənməsi və <code>libmpv</code> <code>BCJ2</code> Dəstəyi:</strong> köməkçi mühərriklər <code>%TEMP%</code> əvəzinə birbaşa <code>bin/</code> daxilində endirilib açılır və arxiv silinir; <code>BCJ2</code> sıxışdırmalı <code>libmpv</code> üçün <code>tar</code> / <code>7zr.exe</code> dəstəyi əlavə edilib.</li>
+    <li><strong><code>yt-dlp 2026.12.12</code> və İsti Yeniləmə Düzəlişi:</strong> proqram daxilində <code>yt-dlp</code> yenilənməsindən sonra yaranan <code>Urllib3PercentREOverride</code> xətası aradan qaldırılıb.</li>
+    <li><strong>YTM Menyusu, 0% Səs Düzəlişi və <code>error.log</code>:</strong> YouTube Music menyusuna <strong>Oxşar Musiqilər</strong> və <strong>Təsvir...</strong> əlavə edilib; <code>Ctrl+Aşağı</code> 0%-də dayanır; başlanğıc qəzaları <code>error.log</code> faylına yazılır.</li>
+  </ul>
+
   <h2>Versiya 2.0.5 — AccessTube</h2>
   <ul>
     <li><strong>Google Hesabında Şərhlərin Yüklənməsi Düzəldildi:</strong> hesabla giriş edildikdə <code>PAyouchat</code> tokeni əvəzinə birbaşa şərh bölməsinin tokeni oxunur.</li>

@@ -47,7 +47,8 @@ class MpvPlayer:
 
         hwdec = str(self.config.get("playback", "hwdec", default="auto") or "auto")
         max_vol = self._max_volume()
-        volume = max(0, min(max_vol, int(self.config.get("playback", "volume", default=80) or 80)))
+        raw_vol = self.config.get("playback", "volume", default=80)
+        volume = max(0, min(max_vol, int(80 if raw_vol is None else raw_vol)))
         speed = float(self.config.get("playback", "speed", default=1.0) or 1.0)
 
         mpv_kwargs: dict = {
@@ -109,11 +110,12 @@ class MpvPlayer:
         title: str = "",
         audio_only: bool = False,
         start_pos: float | None = None,
+        start_paused: bool = False,
     ) -> None:
         with self._lock:
             self._current_title = title
             self._audio_only = audio_only
-            self._paused = False
+            self._paused = bool(start_paused)
             self._active = True
 
             self._mpv["user-agent"] = (headers.get("User-Agent") if headers else None) or "Mozilla/5.0"
@@ -129,11 +131,24 @@ class MpvPlayer:
             self._mpv["vid"] = "no" if audio_only else "auto"
             self._mpv["audio-files"] = [audio_url] if (audio_url and not audio_only) else []
             self._mpv["start"] = f"{start_pos:.1f}" if (start_pos is not None and start_pos > 1.0) else "none"
-            self._mpv["pause"] = False
+            self._mpv["pause"] = bool(start_paused)
             self._mpv.play(primary_url)
 
         if self.on_state_change:
-            self.on_state_change("playing")
+            self.on_state_change("paused" if start_paused else "playing")
+
+    def set_paused(self, paused: bool) -> bool | None:
+        """Explicitly pause or resume active playback."""
+        with self._lock:
+            if not self._active:
+                return None
+            new_state = bool(paused)
+            self._paused = new_state
+            self._mpv["pause"] = new_state
+
+        if self.on_state_change:
+            self.on_state_change("paused" if new_state else "playing")
+        return new_state
 
     def toggle_pause(self) -> bool | None:
         """Toggle pause ONLY if media is currently active.
@@ -190,7 +205,8 @@ class MpvPlayer:
     def change_volume(self, delta: int) -> int:
         with self._lock:
             max_vol = self._max_volume()
-            cur = int(float(self._mpv.volume or 80))
+            raw = self._mpv.volume
+            cur = int(float(80 if raw is None else raw))
             nxt = max(0, min(max_vol, cur + delta))
             self._mpv.volume = nxt
             self.config.set("playback", "volume", nxt)
@@ -205,7 +221,8 @@ class MpvPlayer:
     def get_volume(self) -> int:
         with self._lock:
             try:
-                return int(float(self._mpv.volume or 80))
+                raw = self._mpv.volume
+                return int(float(80 if raw is None else raw))
             except Exception:
                 return 80
 
@@ -304,7 +321,8 @@ class MpvPlayer:
             try:
                 max_vol = self._max_volume()
                 self._mpv["volume-max"] = max_vol
-                cfg_vol = int(self.config.get("playback", "volume", default=80) or 80)
+                raw_vol = self.config.get("playback", "volume", default=80)
+                cfg_vol = int(80 if raw_vol is None else raw_vol)
                 clamped = max(0, min(max_vol, cfg_vol))
                 self._mpv.volume = clamped
             except Exception:

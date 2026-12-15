@@ -1071,6 +1071,7 @@ class BatchSelectDownloadDialog(wx.Dialog):
         is_channel_playlists: bool = False,
         subfolder: str = "",
         auth=None,
+        allow_video: bool = True,
     ) -> None:
         super().__init__(
             parent,
@@ -1085,6 +1086,7 @@ class BatchSelectDownloadDialog(wx.Dialog):
         self.is_channel_playlists = is_channel_playlists
         self.subfolder = subfolder
         self.auth = auth
+        self.allow_video = allow_video
 
         panel = wx.Panel(self)
         vbox = wx.BoxSizer(wx.VERTICAL)
@@ -1111,7 +1113,10 @@ class BatchSelectDownloadDialog(wx.Dialog):
         self.dl_video_btn = wx.Button(panel, label=_("batch.dl_video"))
         close_btn = wx.Button(panel, wx.ID_CLOSE, label=_("details.close"))
         dl_row.Add(self.dl_audio_btn, 0, wx.RIGHT, 8)
-        dl_row.Add(self.dl_video_btn, 0, wx.RIGHT, 8)
+        if self.allow_video:
+            dl_row.Add(self.dl_video_btn, 0, wx.RIGHT, 8)
+        else:
+            self.dl_video_btn.Hide()
         dl_row.AddStretchSpacer(1)
         dl_row.Add(close_btn, 0)
         vbox.Add(dl_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 10)
@@ -3061,3 +3066,123 @@ class YtmMoodsDialog(wx.Dialog):
         if 0 <= sel < len(self.categories):
             self.selected = self.categories[sel]
             self.EndModal(wx.ID_OK)
+
+
+class TtsDubStatusDialog(wx.Dialog):
+    """Non-modal live monitor window for synchronized TTS subtitle dubbing."""
+
+    def __init__(self, parent: wx.Window, controller, on_toggle=None, on_announce=None, on_cancel=None) -> None:
+        super().__init__(
+            parent,
+            title=_("tts_dlg.title"),
+            size=(660, 480),
+            style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER,
+        )
+        self.controller = controller
+        self._on_toggle_cb = on_toggle
+        self._on_announce_cb = on_announce
+        self._on_cancel_cb = on_cancel
+
+        panel = wx.Panel(self)
+        vbox = wx.BoxSizer(wx.VERTICAL)
+
+        self.stage_lbl = wx.StaticText(panel, label="")
+        vbox.Add(self.stage_lbl, 0, wx.ALL | wx.EXPAND, 10)
+
+        self.meta_lbl = wx.StaticText(panel, label="")
+        vbox.Add(self.meta_lbl, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 10)
+
+        vbox.Add(wx.StaticText(panel, label=_("tts_dlg.current_phrase")), 0, wx.LEFT | wx.RIGHT, 10)
+        self.phrase_ctrl = wx.TextCtrl(panel, style=wx.TE_MULTILINE | wx.TE_READONLY, size=(-1, 70))
+        vbox.Add(self.phrase_ctrl, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 10)
+
+        vbox.Add(wx.StaticText(panel, label=_("tts_dlg.log_label")), 0, wx.LEFT | wx.RIGHT, 10)
+        self.log_ctrl = wx.TextCtrl(panel, style=wx.TE_MULTILINE | wx.TE_READONLY)
+        vbox.Add(self.log_ctrl, 1, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 10)
+
+        btn_row = wx.BoxSizer(wx.HORIZONTAL)
+        self.announce_btn = wx.Button(panel, label=_("tts_dlg.announce_btn"))
+        self.stop_btn = wx.Button(panel, label=_("tts_dlg.stop_btn"))
+        self.close_btn = wx.Button(panel, wx.ID_CLOSE, label=_("tts_dlg.hide_btn"))
+        btn_row.Add(self.announce_btn, 0, wx.RIGHT, 8)
+        btn_row.Add(self.stop_btn, 0, wx.RIGHT, 8)
+        btn_row.AddStretchSpacer(1)
+        btn_row.Add(self.close_btn, 0)
+        vbox.Add(btn_row, 0, wx.ALL | wx.EXPAND, 10)
+
+        panel.SetSizer(vbox)
+        apply_theme(self)
+        self.CentreOnParent()
+        self.SetEscapeId(wx.ID_CLOSE)
+
+        self.announce_btn.Bind(wx.EVT_BUTTON, lambda _e: self._on_announce_cb and self._on_announce_cb())
+        self.stop_btn.Bind(wx.EVT_BUTTON, self._on_stop_or_restart)
+        self.close_btn.Bind(wx.EVT_BUTTON, lambda _e: self.Hide())
+        self.Bind(wx.EVT_CHAR_HOOK, self._on_char_hook)
+        self.Bind(wx.EVT_CLOSE, self._on_close_evt)
+
+        self._last_phrase_val = ""
+        self._last_log_val = ""
+        self._timer = wx.Timer(self)
+        self.Bind(wx.EVT_TIMER, lambda _e: self.refresh_snapshot(), self._timer)
+        self._timer.Start(400)
+        self.refresh_snapshot()
+
+    def _on_char_hook(self, event: wx.KeyEvent) -> None:
+        if event.GetKeyCode() == wx.WXK_ESCAPE:
+            self._handle_escape()
+            return
+        event.Skip()
+
+    def _handle_escape(self) -> None:
+        snap = self.controller.get_status_snapshot() if self.controller else {"active": False}
+        if self._on_cancel_cb:
+            self._on_cancel_cb()
+        elif self.controller and snap.get("active"):
+            self.controller.stop()
+        self.Hide()
+
+    def _on_close_evt(self, event: wx.CloseEvent) -> None:
+        if event.CanVeto():
+            event.Veto()
+            self.Hide()
+            return
+        self._timer.Stop()
+        event.Skip()
+
+    def _on_stop_or_restart(self, _evt) -> None:
+        if self._on_toggle_cb:
+            self._on_toggle_cb()
+        self.refresh_snapshot()
+
+    def refresh_snapshot(self) -> None:
+        if not self or not self.controller:
+            return
+        snap = self.controller.get_status_snapshot()
+        stage_map = {
+            "idle": _("tts_dub.stage_idle"),
+            "loading_subtitles": _("tts_dub.stage_loading"),
+            "translating": _("tts_dub.stage_translating"),
+            "synthesizing": _("tts_dub.stage_synthesizing"),
+            "playing": _("tts_dub.stage_playing"),
+            "no_subtitles": _("tts_dub.no_subtitles"),
+            "error": _("tts_dub.error", error=snap.get("last_error") or "?"),
+        }
+        stage_txt = stage_map.get(snap["stage"], snap["stage"])
+        self.stage_lbl.SetLabel(
+            _("tts_dlg.stage_summary", stage=stage_txt, cur=snap["current_cue_idx"], total=snap["total_cues"], cached=snap["cached_count"], errors=snap["error_count"])
+        )
+        self.meta_lbl.SetLabel(
+            _("tts_dlg.meta_summary", lang=snap["target_lang"], voice=snap["voice_id"], title=snap["video_title"] or "-")
+        )
+        cur_p = snap["current_cue_text"] or (f"({snap['last_error']})" if snap["last_error"] else "-")
+        if snap["next_cue_text"]:
+            cur_p = f"{cur_p}\n-> {snap['next_cue_text']}"
+        if cur_p != self._last_phrase_val:
+            self._last_phrase_val = cur_p
+            self.phrase_ctrl.SetValue(cur_p)
+        log_txt = "\n".join(snap["log_lines"])
+        if log_txt != self._last_log_val:
+            self._last_log_val = log_txt
+            self.log_ctrl.SetValue(log_txt)
+        self.stop_btn.SetLabel(_("tts_dlg.stop_btn") if snap["active"] else _("tts_dlg.start_btn"))

@@ -32,6 +32,7 @@ from app.i18n import _, i18n, localize_relative_time
 from app.paths import APP_DIR, DOCS_DIR
 from app.player import MpvPlayer
 from app.theme import apply_theme, set_active_theme_mode
+from app.tts_dubbing import SubtitleDubController
 from app.ui.account_dialog import AccountDialog, GuideDialog
 from app.ui.details_dialogs import (
     AboutDialog,
@@ -57,6 +58,7 @@ from app.ui.details_dialogs import (
     SearchHistoryDialog,
     SleepTimerDialog,
     SubtitlesDialog,
+    TtsDubStatusDialog,
     YTM_SEARCH_MODES,
     YtmMoodsDialog,
     format_bytes,
@@ -172,6 +174,18 @@ class MainFrame(wx.Frame):
             self.config,
             wid=int(self.video_panel.GetHandle()),
             on_state_change=self._on_player_state_change,
+        )
+        self._tts_dub_next_force: bool = False
+        self._tts_waiting_for_ready: bool = False
+        self._tts_deferred_eof: bool = False
+        self._tts_dub_dialog: TtsDubStatusDialog | None = None
+        self.tts_dub = SubtitleDubController(
+            self.config,
+            self.player,
+            self.yt,
+            on_status=self._on_tts_dub_status,
+            on_error=self._on_tts_dub_error,
+            on_finished=self._on_tts_dub_finished,
         )
 
         self._apply_video_panel_visibility()
@@ -563,6 +577,8 @@ class MainFrame(wx.Frame):
         self._add_menu_item(m_pb, self._lbl_with_hk(_("menu.playback.bookmark_add"), "bookmark_add"), self._add_bookmark_here)
         self._add_menu_item(m_pb, self._lbl_with_hk(_("menu.playback.bookmarks_list"), "bookmarks_list"), self._open_bookmarks_dialog)
         self._add_menu_item(m_pb, _("ctx.select_audio_track"), self._select_audio_track_for_selected)
+        self._add_menu_item(m_pb, self._lbl_with_hk(_("ctx.tts_dub_toggle"), "toggle_tts_dub"), self._toggle_tts_dub)
+        self._add_menu_item(m_pb, self._lbl_with_hk(_("menu.playback.tts_dub_status"), "tts_dub_status_window"), self._open_tts_dub_status_dialog)
         m_pb.AppendSeparator()
         self._add_menu_item(m_pb, self._lbl_with_hk(_("menu.playback.announce_time"), "announce_time"), self._action_announce_time)
         self._add_menu_item(m_pb, self._lbl_with_hk(_("menu.playback.fullscreen"), "fullscreen_toggle"), self._toggle_fullscreen)
@@ -725,7 +741,7 @@ class MainFrame(wx.Frame):
             return
 
         if action == "stop_playback":
-            if self.player.has_media():
+            if self.player.has_media() or self.tts_dub.is_active() or self._tts_dub_next_force:
                 self._action_stop()
             elif self._mark_mode:
                 self._exit_mark_mode(announce=True)
@@ -904,7 +920,9 @@ class MainFrame(wx.Frame):
             "go_back": self._go_back,
             "download_audio": lambda: self._download_selected("audio"),
             "download_video": lambda: self._download_selected("video"),
-            "toggle_mark_item": self._toggle_mark_selected,
+            "toggle_mark_item": self._open_batch_select_current_list,
+            "toggle_tts_dub": self._toggle_tts_dub,
+            "tts_dub_status_window": self._handle_tts_dub_status_action,
             "announce_downloads": self._announce_downloads,
             "open_downloads": self._open_downloads_dialog,
             "view_description": self._view_description,
@@ -1202,6 +1220,9 @@ class MainFrame(wx.Frame):
         if kind == "ytm_radio":
             t = str(src.get("title") or "")
             return _("main.header.ytm_radio", title=t) if t else _("ctx.ytm_radio")
+        if kind == "ytm_related":
+            t = str(src.get("title") or "")
+            return _("ytm.related_results", title=t) if t else _("ctx.related_music")
         if kind == "home_feed":
             return _("menu.view.home_feed")
         if kind == "shorts_feed":
@@ -1515,7 +1536,7 @@ class MainFrame(wx.Frame):
 
         elif item.item_type == "playlist":
             is_ytm_ctx = (t.tab_key == "ytm") or bool(
-                t._paging_source and t._paging_source.get("kind") in ("ytm_search", "ytm_browse", "ytm_liked", "ytm_radio")
+                t._paging_source and t._paging_source.get("kind") in ("ytm_search", "ytm_browse", "ytm_liked", "ytm_radio", "ytm_related")
             )
             self._add_menu_item(menu, _("ctx.open_playlist"), lambda: self._play_selected(audio_only=None, tab=t))
             is_owned_pl = bool(t._paging_source and t._paging_source.get("kind") == "my_playlists")
@@ -1549,7 +1570,7 @@ class MainFrame(wx.Frame):
                 or bool(t._paging_source and t._paging_source.get("kind") in ("shorts_feed", "channel_shorts"))
             )
             is_ytm_ctx = (t.tab_key == "ytm") or bool(
-                t._paging_source and t._paging_source.get("kind") in ("ytm_search", "ytm_browse", "ytm_liked", "ytm_radio")
+                t._paging_source and t._paging_source.get("kind") in ("ytm_search", "ytm_browse", "ytm_liked", "ytm_radio", "ytm_related")
             )
             if is_ytm_ctx:
                 self._add_menu_item(menu, _("ctx.play"), lambda: self._play_selected(audio_only=True, tab=t))
@@ -1564,17 +1585,24 @@ class MainFrame(wx.Frame):
                 self._add_menu_item(menu, _("ctx.play_from_start"), lambda: self._play_selected_from_start(tab=t))
             if not is_ytm_ctx:
                 self._add_menu_item(menu, _("ctx.select_audio_track"), self._select_audio_track_for_selected)
+                self._add_menu_item(
+                    menu,
+                    self._lbl_with_hk(_("ctx.tts_dub_toggle"), "toggle_tts_dub"),
+                    lambda: self._toggle_tts_dub(item=item, tab=t),
+                )
             menu.AppendSeparator()
 
-            self._add_menu_item(menu, _("ctx.view_description"), self._view_description)
+            desc_key = "ctx.view_description_music" if is_ytm_ctx else "ctx.view_description"
+            self._add_menu_item(menu, _(desc_key), self._view_description)
             if is_ytm_ctx:
                 self._add_menu_item(menu, _("ctx.view_lyrics"), self._view_lyrics)
+                self._add_menu_item(menu, _("ctx.related_music"), lambda: self._show_related_music(tab=t))
+                if not is_short:
+                    self._add_menu_item(menu, _("ctx.ytm_radio"), lambda: self._open_ytm_radio_for_selected(tab=t))
             else:
                 self._add_menu_item(menu, _("ctx.view_comments"), self._view_comments)
                 self._add_menu_item(menu, _("ctx.view_subtitles"), self._view_subtitles)
-            self._add_menu_item(menu, _("ctx.related_videos"), lambda: self._show_related_videos(tab=t))
-            if not is_short:
-                self._add_menu_item(menu, _("ctx.ytm_radio"), lambda: self._open_ytm_radio_for_selected(tab=t))
+                self._add_menu_item(menu, _("ctx.related_videos"), lambda: self._show_related_videos(tab=t))
 
             if item.channel_url or item.channel_id:
                 ch_sub = wx.Menu()
@@ -1734,6 +1762,13 @@ class MainFrame(wx.Frame):
             )
         if kind == "ytm_radio":
             return self.yt.fetch_ytm_radio_paged(
+                str(src["video_id"]),
+                start=start,
+                limit=limit,
+                auth_client=self._get_ytm_auth_client(),
+            )
+        if kind == "ytm_related":
+            return self.yt.fetch_ytm_related_paged(
                 str(src["video_id"]),
                 start=start,
                 limit=limit,
@@ -2145,6 +2180,16 @@ class MainFrame(wx.Frame):
                 wx.CallAfter(self._report_error, str(exc))
 
         threading.Thread(target=_worker, daemon=True).start()
+
+    def _show_related_music(self, tab: SearchListTab | None = None) -> None:
+        t = tab or self._active_tab
+        item = self._get_selected_item(tab=t) or self._current_item
+        if not item or item.item_type != "video" or not item.video_id:
+            speaker.say(_("msg.select_item"), category="actions")
+            return
+        self.SetStatusText(_("msg.loading_related", title=item.title))
+        src = {"kind": "ytm_related", "video_id": item.video_id, "title": item.title}
+        self._run_ytm_source(src, _("msg.loading_related", title=item.title))
 
     def _show_watch_history(self, tab_key: str | None = None) -> None:
         target_tab = self.tab_ytm if tab_key == "ytm" else (self.tab_yt if tab_key == "yt" else self._active_tab)
@@ -2627,7 +2672,11 @@ class MainFrame(wx.Frame):
 
         self._play_seq += 1
         req_seq = self._play_seq
+        self._tts_waiting_for_ready = False
+        self._tts_deferred_eof = False
 
+        if hasattr(self, "tts_dub"):
+            self.tts_dub.stop()
         if hasattr(self, "player") and self.player.has_media():
             self.player.stop()
             self._unregister_media_hotkeys()
@@ -2677,6 +2726,11 @@ class MainFrame(wx.Frame):
         self.SetStatusText(load_msg)
         speaker.say(load_msg, category="player")
 
+        will_dub = (
+            self._tts_dub_next_force
+            or (bool(self.config.get("tts_dub", "auto_enable", default=False)) and q_tab is self.tab_yt)
+        ) and item.item_type == "video"
+
         cache_key = (item.video_id or item.url, use_audio_only, audio_format_id)
         cached = self._prefetched_streams.pop(cache_key, None)
 
@@ -2700,6 +2754,7 @@ class MainFrame(wx.Frame):
                     title,
                     use_audio_only,
                     start_pos,
+                    will_dub,
                 )
             except Exception as exc:
                 wx.CallAfter(self._report_play_error_if_current, req_seq, str(exc))
@@ -2749,10 +2804,19 @@ class MainFrame(wx.Frame):
         title: str,
         audio_only: bool,
         start_pos: float | None = None,
+        start_paused: bool = False,
     ) -> None:
         if not self or req_seq != self._play_seq:
             return
-        self._start_mpv_playback(primary_url, sep_audio, headers, title, audio_only, start_pos=start_pos)
+        self._start_mpv_playback(
+            primary_url,
+            sep_audio,
+            headers,
+            title,
+            audio_only,
+            start_pos=start_pos,
+            start_paused=start_paused,
+        )
 
     def _report_play_error_if_current(self, req_seq: int, err: str) -> None:
         if not self or req_seq != self._play_seq:
@@ -2794,7 +2858,13 @@ class MainFrame(wx.Frame):
         title: str,
         audio_only: bool,
         start_pos: float | None = None,
+        start_paused: bool = False,
     ) -> None:
+        should_dub = self._tts_dub_next_force or (
+            bool(self.config.get("tts_dub", "auto_enable", default=False))
+            and self._playing_tab is self.tab_yt
+        )
+        hold_paused = bool(start_paused or (should_dub and self._current_item and self._current_item.item_type == "video"))
         self.player.play_stream(
             primary_url,
             sep_audio,
@@ -2802,6 +2872,7 @@ class MainFrame(wx.Frame):
             title=title,
             audio_only=audio_only,
             start_pos=start_pos,
+            start_paused=hold_paused,
         )
         self._register_media_hotkeys()
         self._apply_video_panel_visibility()
@@ -2810,9 +2881,27 @@ class MainFrame(wx.Frame):
         self.now_playing_lbl.SetLabel(msg)
         self.SetStatusText(msg)
 
+        self._tts_dub_next_force = False
+        if should_dub and self._current_item and self._current_item.item_type == "video":
+            self._tts_waiting_for_ready = hold_paused
+            self.tts_dub.start(self._current_item.url, self._current_item.video_id, video_title=self._current_item.title)
+            if bool(self.config.get("tts_dub", "show_status_window", default=False)) and self.IsShown():
+                self._open_tts_dub_status_dialog(focus_window=False)
+        else:
+            self._tts_waiting_for_ready = False
+
     def _action_toggle_pause(self) -> None:
         if not self.player.has_media():
+            if self.tts_dub.is_active():
+                paused = self.tts_dub.toggle_manual_pause()
+                if paused is not None:
+                    title = self._current_item.title if self._current_item else ""
+                    msg = _("main.player.paused", title=title) if paused else _("main.player.playing", title=title)
+                    self.now_playing_lbl.SetLabel(msg)
+                    self.SetStatusText(msg)
+                    speaker.say(msg, category="player")
             return
+        self._tts_waiting_for_ready = False
         paused = self.player.toggle_pause()
         if paused is None:
             return
@@ -2823,6 +2912,14 @@ class MainFrame(wx.Frame):
         speaker.say(msg, category="player")
 
     def _action_stop(self) -> None:
+        self._play_seq += 1
+        self._tts_dub_next_force = False
+        self._tts_waiting_for_ready = False
+        self._tts_deferred_eof = False
+        if hasattr(self, "tts_dub"):
+            self.tts_dub.stop()
+        if getattr(self, "_tts_dub_dialog", None) and self._tts_dub_dialog.IsShown():
+            self._tts_dub_dialog.refresh_snapshot()
         self._save_current_resume_pos()
         self._exit_fullscreen_if_active()
         self._current_item = None
@@ -2836,6 +2933,116 @@ class MainFrame(wx.Frame):
         self.SetStatusText(_("main.player.idle"))
         speaker.say(_("main.player.idle"), category="player")
 
+    def _toggle_tts_dub(self, item: VideoItem | None = None, tab: SearchListTab | None = None) -> None:
+        t = tab or self._active_tab
+        target_item = item or self._get_selected_item(tab=t) or self._current_item
+        if self.tts_dub.is_active():
+            if (
+                item is None
+                or not self._current_item
+                or (item.video_id or item.url) == (self._current_item.video_id or self._current_item.url)
+            ):
+                self.tts_dub.stop()
+                if self._tts_waiting_for_ready:
+                    self._tts_waiting_for_ready = False
+                    if self.player.has_media() and self.player.is_paused():
+                        self.player.set_paused(False)
+                self._announce_status(_("tts_dub.disabled"), category="player")
+                if self._tts_deferred_eof and not self.player.has_media():
+                    self._tts_deferred_eof = False
+                    self._handle_playback_eof()
+                return
+        if not target_item or target_item.item_type != "video":
+            speaker.say(_("msg.video_only_action"), category="actions")
+            return
+        if (
+            self.player.has_media()
+            and self._current_item
+            and (target_item.video_id or target_item.url) == (self._current_item.video_id or self._current_item.url)
+        ):
+            self._tts_waiting_for_ready = True
+            self.player.set_paused(True)
+            self.tts_dub.start(target_item.url, target_item.video_id, video_title=target_item.title)
+            if bool(self.config.get("tts_dub", "show_status_window", default=False)) and self.IsShown():
+                self._open_tts_dub_status_dialog(focus_window=False)
+        else:
+            self._tts_dub_next_force = True
+            self._play_video_item(target_item, audio_only=None, tab=t)
+
+    def _handle_tts_dub_status_action(self) -> None:
+        if bool(self.config.get("tts_dub", "show_status_window", default=False)):
+            self._open_tts_dub_status_dialog(focus_window=True)
+        else:
+            self._announce_tts_dub_status()
+
+    def _open_tts_dub_status_dialog(self, focus_window: bool = True) -> None:
+        if self._tts_dub_dialog is None or not self._tts_dub_dialog:
+            self._tts_dub_dialog = TtsDubStatusDialog(
+                self,
+                self.tts_dub,
+                on_toggle=self._toggle_tts_dub,
+                on_announce=self._announce_tts_dub_status,
+                on_cancel=self._cancel_tts_from_status,
+            )
+        self._tts_dub_dialog.refresh_snapshot()
+        self._tts_dub_dialog.Show(True)
+        if focus_window:
+            self._tts_dub_dialog.Raise()
+            self._tts_dub_dialog.phrase_ctrl.SetFocus()
+
+    def _cancel_tts_from_status(self) -> None:
+        if self.player.has_media() or self.tts_dub.is_active() or self._tts_dub_next_force:
+            self._action_stop()
+
+    def _announce_tts_dub_status(self) -> None:
+        snap = self.tts_dub.get_status_snapshot()
+        stage = snap["stage"]
+        if not snap["active"] and stage == "idle":
+            self._announce_status(_("tts_dub.status_inactive"), category="player")
+            return
+        stage_map = {
+            "loading_subtitles": _("tts_dub.stage_loading"),
+            "translating": _("tts_dub.stage_translating"),
+            "synthesizing": _("tts_dub.stage_synthesizing"),
+            "playing": _("tts_dub.stage_playing"),
+            "no_subtitles": _("tts_dub.no_subtitles"),
+            "error": _("tts_dub.error", error=snap.get("last_error") or "?"),
+        }
+        st_lbl = stage_map.get(stage, stage)
+        msg = _("tts_dub.status_speech", stage=st_lbl, cur=snap["current_cue_idx"], total=snap["total_cues"], cached=snap["cached_count"])
+        if snap["current_cue_text"]:
+            msg = f"{msg} — {snap['current_cue_text']}"
+        self._announce_status(msg, category="player")
+
+    def _on_tts_dub_status(self, status: str) -> None:
+        def _ui() -> None:
+            if not self:
+                return
+            if self._tts_dub_dialog is not None and self._tts_dub_dialog.IsShown():
+                self._tts_dub_dialog.refresh_snapshot()
+            if status in ("ready", "no_subtitles", "stopped") and self._tts_waiting_for_ready:
+                self._tts_waiting_for_ready = False
+                if self.player.has_media() and self.player.is_paused():
+                    self.player.set_paused(False)
+            if status == "no_subtitles":
+                self._announce_status(_("tts_dub.no_subtitles"), category="player")
+
+        wx.CallAfter(_ui)
+
+    def _on_tts_dub_error(self, err: str) -> None:
+        def _ui() -> None:
+            if not self:
+                return
+            if self._tts_waiting_for_ready:
+                self._tts_waiting_for_ready = False
+                if self.player.has_media() and self.player.is_paused():
+                    self.player.set_paused(False)
+            if self._tts_dub_dialog is not None and self._tts_dub_dialog.IsShown():
+                self._tts_dub_dialog.refresh_snapshot()
+            self._announce_status(_("tts_dub.error", error=err), category="player")
+
+        wx.CallAfter(_ui)
+
     def _action_seek(self, big: bool, forward: bool) -> None:
         if not self.player.has_media():
             return
@@ -2846,9 +3053,12 @@ class MainFrame(wx.Frame):
             speaker.say(format_duration(pos) or "0:00", category="player")
 
     def _action_volume(self, delta: int) -> None:
+        old_vol = self.player.get_volume()
         vol = self.player.change_volume(delta)
         spd = self.player.get_speed()
         self.vol_lbl.SetLabel(f"Vol: {vol}% | {spd:.2f}x")
+        if vol == old_vol:
+            return
         speaker.say(f"{vol}%", category="player")
 
     def _action_mute(self) -> None:
@@ -3005,13 +3215,31 @@ class MainFrame(wx.Frame):
         if not self:
             return
         if state == "eof":
+            if self.tts_dub.notify_video_ended():
+                self._tts_deferred_eof = True
+                return
             self._handle_playback_eof()
             return
         if state == "idle" and not self.player.has_media():
+            if self.tts_dub.is_finishing_after_video():
+                return
             self._unregister_media_hotkeys()
             self._apply_video_panel_visibility()
             self.now_playing_lbl.SetLabel(_("main.player.idle"))
             self.time_lbl.SetLabel("0:00 / 0:00")
+
+    def _on_tts_dub_finished(self) -> None:
+        def _ui() -> None:
+            if not self:
+                return
+            if self._tts_dub_dialog is not None and self._tts_dub_dialog.IsShown():
+                self._tts_dub_dialog.refresh_snapshot()
+            if self._tts_deferred_eof:
+                self._tts_deferred_eof = False
+                if not self.player.has_media():
+                    self._handle_playback_eof()
+
+        wx.CallAfter(_ui)
 
     def _start_ytm_autoplay_radio(self, tab: SearchListTab, seed_item: VideoItem) -> None:
         src = {"kind": "ytm_radio", "video_id": seed_item.video_id, "title": seed_item.title}
@@ -3514,13 +3742,18 @@ class MainFrame(wx.Frame):
     def _open_batch_select_current_list(self, tab: SearchListTab | None = None) -> None:
         t = tab or self._active_tab
         if not t.results:
+            speaker.say(_("msg.select_item"), category="actions")
             return
+        is_ytm_ctx = (t.tab_key == "ytm") or bool(
+            t._paging_source and t._paging_source.get("kind") in ("ytm_search", "ytm_browse", "ytm_liked", "ytm_radio", "ytm_related")
+        )
         with BatchSelectDownloadDialog(
             self,
             self.yt,
             self.download_manager,
             title=t.results_lbl.GetLabel(),
             items=t.results,
+            allow_video=not is_ytm_ctx,
         ) as dlg:
             dlg.ShowModal()
 
@@ -4151,6 +4384,18 @@ class MainFrame(wx.Frame):
         if getattr(self, "_tray_icon", None):
             try:
                 self._tray_icon.Destroy()
+            except Exception:
+                pass
+        if getattr(self, "_tts_dub_dialog", None):
+            try:
+                self._tts_dub_dialog._timer.Stop()
+                self._tts_dub_dialog.Destroy()
+            except Exception:
+                pass
+            self._tts_dub_dialog = None
+        if getattr(self, "tts_dub", None):
+            try:
+                self.tts_dub.shutdown()
             except Exception:
                 pass
         self.player.shutdown()

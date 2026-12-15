@@ -73,6 +73,8 @@ DEFAULT_HOTKEYS: dict[str, dict[str, Any]] = {
     "bookmark_add": {"shortcut": "Ctrl+Shift+B", "enabled": True},
     "bookmarks_list": {"shortcut": "Ctrl+Alt+B", "enabled": True},
     "live_feed": {"shortcut": "", "enabled": False},
+    "toggle_tts_dub": {"shortcut": "F8", "enabled": True},
+    "tts_dub_status_window": {"shortcut": "Shift+F8", "enabled": True},
 }
 
 EQ_BANDS: tuple[int, ...] = (31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000)
@@ -139,6 +141,18 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "sync_watch_history": False,
         "ytm_autoplay_radio": True,
     },
+    "tts_dub": {
+        "auto_enable": False,
+        "show_status_window": False,
+        "target_lang": "az",
+        "engine_filter": "edge",  # edge | sapi
+        "voice_lang": "multilingual",  # multilingual | az | tr | ru | ...
+        "voice_id": "edge:en-US-AvaMultilingualNeural",
+        "rate": 10,
+        "volume": 100,
+        "duck_volume": 30,
+        "auto_fit": True,
+    },
     "logging": {
         "error_log_enabled": False,
     },
@@ -204,6 +218,9 @@ class ConfigManager:
                 raw = json.loads(self.path.read_text(encoding="utf-8"))
                 if isinstance(raw, dict):
                     self.data = _deep_merge(DEFAULT_CONFIG, raw)
+                    hk = self.data.get("hotkeys")
+                    if isinstance(hk, dict):
+                        hk.pop("tts_dub_announce_status", None)
             except Exception:
                 self.data = copy.deepcopy(DEFAULT_CONFIG)
         else:

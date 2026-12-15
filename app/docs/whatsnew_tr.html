@@ -13,6 +13,24 @@
   <h1>Yenilikler (Tüm Sürümler) — AccessTube</h1>
   <p>Geliştirici: <strong>Neyman Agayev</strong> (<a href="mailto:neyman.agayev@gmail.com">neyman.agayev@gmail.com</a>)</p>
 
+  <h2>Sürüm 2.1.0 — AccessTube</h2>
+  <ul>
+    <li><strong>Sesli Altyazı Çevirisi / Dublaj (TTS — <em>Deneysel Özellik</em>):</strong>
+      <ul>
+        <li><strong>2 Seslendirme Motoru:</strong> çevrimiçi <strong>Microsoft Neural</strong> sesleri (<strong>12 çok dilli ses</strong> dahil: <code>Ava</code>, <code>Andrew</code>, <code>Brian</code>, <code>Emma</code>, <code>William</code>, Almanca <code>Seraphina</code> ve <code>Florian</code>, Fransızca <code>Vivienne</code> ve <code>Remy</code>, İtalyanca <code>Giuseppe</code>, <code>Hyunsu</code>, <code>Thalita</code>) ve çevrimdışı <strong>Windows SAPI5 (hem 64-bit hem 32-bit sesler ve <code>TokenEnums</code> ör. Elnur TTS / RHVoice) ve OneCore</strong>.</li>
+        <li><strong>Pratik Dil ve Çok Dilli Seçimi:</strong> çeviri hedef dillerinin başında <strong>Azərbaycan</strong>, <strong>Türkçe</strong> ve <strong>Русский</strong> yer alır; ses dili listesinin en başında yalnızca çok dilli sesleri gösteren <strong>Çok Dilli</strong> grubu bulunur.</li>
+        <li><strong>Tam Senkron Başlangıç ve Doğal Ses Tonu:</strong> ilk cümleler hazırlanırken video duraklatılmış bekler ve çeviriyle tam eşzamanlı başlar; uzun cümleler ses tonunu inceltmeden <code>FFmpeg atempo</code> ile hızlandırılır.</li>
+        <li><strong>Video Bitse Bile Tamamlama Modu (LingvoTube tarzı):</strong> hızlandırma onay kutusu kaldırıldığında yalnızca belirlediğiniz hızda okur, cümle atlamaz ve video bitse bile çeviri bitene kadar (ya da <code>Space</code> duraklatma, <code>Esc</code> / <code>F8</code> durdurma verilene kadar) okumayı sürdürür.</li>
+        <li><strong>Seslendirme Sırasında Sabit Video Sesi (%):</strong> video sesi oturum boyunca seçtiğiniz düzeyde (varsayılan <code>%30</code>) sabit tutulur, cümle aralarında kısılıp açılmaz ve durunca eski haline döner.</li>
+        <li><strong>2 Kısayol ve Sessiz Aşama Geçişleri:</strong> yalnızca <code>F8</code> (aç/kapat) ve <code>Shift+F8</code> (varsayılan olarak yalnızca o an ne olduğunu sesli söyler; günlük penceresi Ayarlar'da isteğe bağlıdır) kaldı.</li>
+      </ul>
+    </li>
+    <li><strong>Tüm Arama Sonuçlarında Çoklu Seçim (<code>Ctrl+Space</code>):</strong> hem YouTube hem YouTube Music listelerinde <code>Ctrl+Space</code> tuşuyla onay kutulu toplu seçim ve indirme penceresi açılır.</li>
+    <li><strong>Uygulama Klasöründe Motor Güncelleme ve <code>libmpv</code> <code>BCJ2</code> Desteği:</strong> yardımcı motorlar <code>%TEMP%</code> yerine <code>bin/</code> içinde indirilip açılır ve arşiv hemen silinir; <code>BCJ2</code> sıkıştırmalı <code>libmpv</code> arşivleri için <code>tar</code> / <code>7zr.exe</code> desteği eklendi.</li>
+    <li><strong><code>yt-dlp 2026.12.12</code> ve Sıcak Güncelleme Düzeltmesi:</strong> uygulama içi <code>yt-dlp</code> güncellemesi sonrası oluşan <code>Urllib3PercentREOverride</code> hatası giderildi.</li>
+    <li><strong>YTM Temizliği, %0 Ses Düzeltmesi ve <code>error.log</code>:</strong> YouTube Music menüsüne <strong>Benzer Müzikler</strong> ve <strong>Açıklama...</strong> eklendi; <code>Ctrl+Aşağı</code> %0'da sabit kalır; başlangıç çökmeleri <code>error.log</code> dosyasına yazılır.</li>
+  </ul>
+
   <h2>Sürüm 2.0.5 — AccessTube</h2>
   <ul>
     <li><strong>Google Hesabında Yorum Yükleme Düzeltmesi:</strong> oturum açıkken <code>PAyouchat</code> token'ı yerine doğrudan yorum bölümündeki token okunarak yorumların açılmaması sorunu giderildi.</li>

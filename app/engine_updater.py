@@ -1,18 +1,21 @@
 from __future__ import annotations
 
+import gc
 import importlib
 import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
-import tempfile
+import time
 import zipfile
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 import requests
 
@@ -322,6 +325,175 @@ def _safe_extract_zip(zip_path: Path, extract_root: Path) -> None:
             zf.extract(member, extract_root)
 
 
+SEVEN_ZIP_7ZR_URL = "https://www.7-zip.org/a/7zr.exe"
+
+
+def _find_7zip_cli() -> Path | None:
+    """Locate an installed 7z/7za/7zr executable in BIN_DIR, PATH, or Program Files."""
+    for name in ("7zr", "7z", "7za"):
+        local = BIN_DIR / f"{name}.exe"
+        if local.is_file():
+            return local
+        found = find_binary(name)
+        if found:
+            return Path(found)
+    for env_key in ("ProgramFiles", "ProgramFiles(x86)"):
+        base = os.environ.get(env_key)
+        if base:
+            for sub in ("7z.exe", "7za.exe"):
+                cand = Path(base) / "7-Zip" / sub
+                if cand.is_file():
+                    return cand
+    return None
+
+
+def _ensure_7zr_binary(timeout: int = 60) -> Path:
+    """Download standalone 7zr.exe into BIN_DIR as fallback when py7zr/tar cannot extract."""
+    existing = _find_7zip_cli()
+    if existing is not None:
+        return existing
+    BIN_DIR.mkdir(parents=True, exist_ok=True)
+    target = BIN_DIR / "7zr.exe"
+    tmp_exe = BIN_DIR / "_7zr.exe.tmp"
+    try:
+        _download_file(SEVEN_ZIP_7ZR_URL, tmp_exe, timeout=timeout)
+        with tmp_exe.open("rb") as fh:
+            head = fh.read(2)
+        if head != b"MZ" or tmp_exe.stat().st_size < 100_000:
+            raise RuntimeError("Downloaded 7zr.exe is invalid.")
+        tmp_exe.replace(target)
+        return target
+    finally:
+        if tmp_exe.exists():
+            tmp_exe.unlink(missing_ok=True)
+
+
+def _validate_extracted_tree(extract_root: Path) -> None:
+    extract_base = extract_root.resolve()
+    for p in extract_root.rglob("*"):
+        if not str(p.resolve()).startswith(str(extract_base)):
+            raise RuntimeError(f"Unsafe extracted entry path: {p}")
+
+
+def _cleanup_dir(path: Path) -> None:
+    """Remove temporary staging directory cleanly on Windows (retries brief locks, clears read-only)."""
+    if not path.exists():
+        return
+
+    def _on_err(func, target_path, _exc_info):
+        try:
+            os.chmod(target_path, stat.S_IWRITE)
+            func(target_path)
+        except Exception:
+            pass
+
+    for attempt in range(5):
+        shutil.rmtree(path, onerror=_on_err)
+        if not path.exists():
+            return
+        gc.collect()
+        if attempt < 4:
+            time.sleep(0.15)
+
+
+def _safe_extract_7z(archive_path: Path, extract_root: Path) -> None:
+    """Safely extract a .7z archive, handling BCJ2 filters that py7zr rejects."""
+    extract_root.mkdir(parents=True, exist_ok=True)
+    extract_base = extract_root.resolve()
+    py7zr_err: Exception | None = None
+
+    if zipfile.is_zipfile(archive_path):
+        _safe_extract_zip(archive_path, extract_root)
+        return
+
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    cli_7z = _find_7zip_cli()
+    if cli_7z is not None:
+        src_cmd = archive_path
+        tmp_7z: Path | None = None
+        if archive_path.suffix.lower() != ".7z":
+            tmp_7z = archive_path.with_suffix(".7z")
+            shutil.copy2(archive_path, tmp_7z)
+            src_cmd = tmp_7z
+        try:
+            res = subprocess.run(
+                [str(cli_7z), "x", "-y", f"-o{extract_root}", str(src_cmd)],
+                capture_output=True,
+                text=True,
+                creationflags=flags,
+            )
+            if res.returncode == 0 and any(extract_root.iterdir()):
+                _validate_extracted_tree(extract_root)
+                return
+        finally:
+            if tmp_7z is not None and tmp_7z.exists():
+                tmp_7z.unlink(missing_ok=True)
+        shutil.rmtree(extract_root, ignore_errors=True)
+        extract_root.mkdir(parents=True, exist_ok=True)
+
+    try:
+        import py7zr
+
+        # Own the binary file handle ourselves so Windows releases the .7z even if py7zr raises on BCJ2.
+        with archive_path.open("rb") as arc_fh:
+            with py7zr.SevenZipFile(arc_fh, mode="r") as sz:
+                for name in sz.getnames():
+                    member_path = Path(name)
+                    if member_path.is_absolute() or ".." in member_path.parts:
+                        raise RuntimeError(f"Unsafe archive entry: {name}")
+                    target = (extract_root / member_path).resolve()
+                    if not str(target).startswith(str(extract_base)):
+                        raise RuntimeError(f"Unsafe archive entry path: {name}")
+                sz.extractall(path=extract_root)
+                return
+    except ImportError:
+        pass
+    except Exception as exc:
+        if isinstance(exc, RuntimeError) and str(exc).startswith("Unsafe archive entry"):
+            raise
+        py7zr_err = exc
+        shutil.rmtree(extract_root, ignore_errors=True)
+        extract_root.mkdir(parents=True, exist_ok=True)
+
+    src_for_cmd = archive_path
+    temp_7z_copy: Path | None = None
+    if archive_path.suffix.lower() != ".7z":
+        temp_7z_copy = archive_path.with_suffix(".7z")
+        shutil.copy2(archive_path, temp_7z_copy)
+        src_for_cmd = temp_7z_copy
+
+    try:
+        tar_res = subprocess.run(
+            ["tar", "-xf", str(src_for_cmd), "-C", str(extract_root)],
+            capture_output=True,
+            text=True,
+            creationflags=flags,
+        )
+        if tar_res.returncode == 0 and any(extract_root.iterdir()):
+            _validate_extracted_tree(extract_root)
+            return
+        shutil.rmtree(extract_root, ignore_errors=True)
+        extract_root.mkdir(parents=True, exist_ok=True)
+
+        # Fetch standalone 7zr.exe into BIN_DIR for BCJ2 and other filters unsupported by py7zr/tar
+        zr_bin = _ensure_7zr_binary()
+        res_zr = subprocess.run(
+            [str(zr_bin), "x", "-y", f"-o{extract_root}", str(src_for_cmd)],
+            capture_output=True,
+            text=True,
+            creationflags=flags,
+        )
+        if res_zr.returncode == 0 and any(extract_root.iterdir()):
+            _validate_extracted_tree(extract_root)
+            return
+
+        detail = (res_zr.stderr or res_zr.stdout or tar_res.stderr or str(py7zr_err or "")).strip()
+        raise RuntimeError(f"Failed to extract 7z archive: {detail}")
+    finally:
+        if temp_7z_copy is not None and temp_7z_copy.exists():
+            temp_7z_copy.unlink(missing_ok=True)
+
+
 def _download_file(url: str, dest: Path, timeout: int = 120) -> None:
     with requests.get(url, headers={"User-Agent": HEADERS["User-Agent"]}, stream=True, timeout=timeout) as resp:
         resp.raise_for_status()
@@ -332,7 +504,7 @@ def _download_file(url: str, dest: Path, timeout: int = 120) -> None:
 
 
 def install_engine_update(item: EngineComponentUpdate, timeout: int = 120) -> bool:
-    """Install one engine update. Returns True if an app restart is required (e.g. libmpv)."""
+    """Install one engine update inside BIN_DIR and clean up staging files afterwards."""
     if not item.download_url:
         return False
 
@@ -343,9 +515,16 @@ def install_engine_update(item: EngineComponentUpdate, timeout: int = 120) -> bo
     BIN_DIR.mkdir(parents=True, exist_ok=True)
     YTDLP_EXT_DIR.mkdir(parents=True, exist_ok=True)
 
-    with tempfile.TemporaryDirectory(prefix="ytc_eng_") as tmp:
-        tmp_dir = Path(tmp)
-        dl_path = tmp_dir / "payload.bin"
+    safe_key = re.sub(r"[^A-Za-z0-9_-]+", "_", str(item.key or "engine"))
+    tmp_dir = BIN_DIR / f"_tmp_update_{safe_key}"
+    if tmp_dir.exists():
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+
+    try:
+        url_name = Path(urlparse(item.download_url).path).name or "payload.bin"
+        safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", url_name) or "payload.bin"
+        dl_path = tmp_dir / safe_name
         _download_file(item.download_url, dl_path, timeout=max(timeout, 240))
 
         if item.key == "ytdlp_ejs":
@@ -401,9 +580,7 @@ def install_engine_update(item: EngineComponentUpdate, timeout: int = 120) -> bo
 
         if item.key == "libmpv":
             ext = tmp_dir / "mpv"
-            ext.mkdir(parents=True, exist_ok=True)
-            flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-            subprocess.run(["tar", "-xf", str(dl_path), "-C", str(ext)], check=True, creationflags=flags)
+            _safe_extract_7z(dl_path, ext)
             found = next(ext.rglob("libmpv-2.dll"), None)
             if found is None:
                 raise RuntimeError("libmpv-2.dll not found inside archive.")
@@ -417,5 +594,7 @@ def install_engine_update(item: EngineComponentUpdate, timeout: int = 120) -> bo
                 need_restart = True
             _record_engine_version("libmpv", item.latest_version)
             return need_restart
+    finally:
+        _cleanup_dir(tmp_dir)
 
     return False

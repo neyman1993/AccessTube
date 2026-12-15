@@ -2,10 +2,10 @@
 <html lang="az">
 <head>
   <meta charset="UTF-8">
-  <title>İstifadə təlimatı — AccessTube</title>
+  <title>İstifadəçi Təlimatı — AccessTube</title>
   <style>
-    body { font-family: Segoe UI, Arial, sans-serif; max-width: 900px; margin: 24px auto; padding: 0 16px; line-height: 1.6; color: #111; background: #fff; }
-    h1, h2 { color: #0b3d91; }
+    body { font-family: Segoe UI, Arial, sans-serif; max-width: 920px; margin: 24px auto; padding: 0 18px; line-height: 1.65; color: #111; background: #fff; }
+    h1, h2, h3 { color: #0b3d91; }
     table { border-collapse: collapse; width: 100%; margin: 12px 0; }
     th, td { border: 1px solid #999; padding: 8px; text-align: left; }
     th { background: #eef3fb; }
@@ -13,140 +13,96 @@
   </style>
 </head>
 <body>
-  <h1>İstifadə təlimatı — AccessTube</h1>
-  <p>AccessTube — ekran oxuyucular (NVDA, JAWS, Ekran diktoru) üçün hazırlanmış portativ YouTube və YouTube Music klienti.</p>
-  <p><strong>İstifadə olunan kitabxana və komponentlər:</strong> <code>Python</code>, <code>wxPython</code> (interfeys), <code>libmpv</code> / <code>python-mpv</code>, <code>yt-dlp</code> + <code>yt-dlp-ejs</code> + <code>QuickJS</code>, <code>FFmpeg</code>, <code>accessible_output2</code>, <code>requests</code>, <code>aiohttp</code>, <code>pynput</code>.</p>
+  <h1>AccessTube İstifadəçi Təlimatı</h1>
+  <p><strong>AccessTube</strong> — ekran oxuyucu proqramlar (NVDA, JAWS, Ekran Diktoru) və tam klaviatura idarəsi üçün hazırlanmış daşına bilən YouTube və YouTube Music müştərisidir.</p>
+  <p><strong>İstifadə olunan komponentlər:</strong> <code>Python</code>, <code>wxPython</code>, <code>libmpv</code> / <code>python-mpv</code>, <code>yt-dlp</code> + <code>yt-dlp-ejs</code> + <code>QuickJS</code>, <code>FFmpeg</code>, <code>edge-tts</code> (Microsoft Neural) + Windows <code>SAPI5</code>/<code>OneCore</code>, <code>py7zr</code>, <code>accessible_output2</code>, <code>requests</code>, <code>aiohttp</code>, <code>pynput</code>.</p>
 
   <h2>1. Əsas pəncərə və naviqasiya</h2>
+  <ol>
+    <li><strong>İki müstəqil vərəq:</strong> Proqramda ayrı <strong>YouTube</strong> və <strong>YouTube Music</strong> vərəqləri var. Onlar arasında <code>Ctrl+Tab</code> ilə (və ya <strong>Görünüş → Vərəqi dəyiş</strong> ilə) keçid edin.</li>
+    <li><strong>Tab sırası:</strong> <em>Axtarış sahəsi</em> → <em>Axtarış növü</em> → <em>Filtrlər</em> (YouTube-da) → <em>Tap düyməsi</em> → <em>Nəticələr siyahısı</em> → <em>Daha çox yüklə</em>.</li>
+    <li><strong>Üst menyu:</strong> Fayl, YouTube, YouTube Music, Görünüş, Oxutma və Kömək menyularını açmaq üçün <code>Alt</code> basın.</li>
+    <li><strong>Kontekst menyusu (<code>Applications</code> / <code>Shift+F10</code>):</strong> Seçili elementə uyğun əmrləri göstərir (YouTube Music siyahılarında lazımsız video seçimləri gizlədilir).</li>
+    <li><strong>Geri qayıtmaq və sistem treyi:</strong> Siyahıda əvvəlki nəticələrə dönmək üçün <code>Backspace</code> basın. <code>Ctrl+M</code> pəncərəni sistem treyinə yığır, təkrar basdıqda bərpa edir.</li>
+  </ol>
+
+  <h2>2. Axtarış, Filtrlər, Kanal daxilində axtarış və Keçidlər</h2>
   <ul>
-    <li>Əsas pəncərə iki müstəqil vərəqdən ibarətdir: <strong>YouTube</strong> və <strong>YouTube Music</strong> (<code>Ctrl+Tab</code> və ya <strong>Görünüş → Vərəqi Dəyiş</strong>). Hər vərəqin öz axtarışı, siyahısı, geri tarixçəsi, işarələməsi, ayrıca Sevimliləri və Tarixçəsi var.</li>
-    <li><code>Tab</code> düyməsi aktiv vərəqdə əsas elementlər arasında keçid edir: <strong>Axtarış sətri</strong> → <strong>Axtarış növü</strong> → (YouTube-da: <strong>Süzgəclər...</strong>) → <strong>Axtar düyməsi</strong> → <strong>Nəticələr siyahısı</strong>.</li>
-    <li><code>Alt</code> yuxarı menyunu açır (<strong>Fayl</strong>, <strong>YouTube</strong>, <strong>YouTube Music</strong>, <strong>Görünüş</strong>, <strong>Oxutma</strong>, <strong>Kömək</strong>).</li>
-    <li>Siyahı elementində <code>Applications</code> və ya <code>Shift+F10</code> qruplaşdırılmış kontekst menyusunu açır.</li>
-    <li><code>Backspace</code> nəticələr siyahısında əvvəlki siyahıya geri qayıdır.</li>
+    <li><strong>Axtarış növləri:</strong> Video, Shorts, Kanallar, Pleylistlər, Podkastlar və Canlı yayımlar. YouTube vərəqində <strong>Filtrlər</strong> düyməsi ilə tarix və müddətə görə filtrləmə mövcuddur.</li>
+    <li><strong>Kanal daxilində axtarış:</strong> Kanalın və ya videonun kontekst menyusundan <strong>Kanalda axtar...</strong> seçin.</li>
+    <li><strong>Siyahıda sürətli filtr (<code>Ctrl+Shift+F</code>):</strong> Yüklənmiş siyahıda açar sözə görə anında süzgəcdən keçirir.</li>
+    <li><strong>Birbaşa keçidlər:</strong> İstənilən video, kanal və ya pleylist linkini axtarış xanasına yapışdırın və ya <strong>Fayl → Link aç...</strong> istifadə edin.</li>
   </ul>
 
-  <h2>2. Axtarış: Video, Shorts, Kanal, Pleylist, Podkast və Canlı yayımlar</h2>
-  <ul>
-    <li>Axtarış sətrinin yanındakı siyahıdan nə axtaracağınızı seçin: <strong>Videolar</strong>, <strong>Shorts</strong>, <strong>Kanallar</strong>, <strong>Pleylistlər</strong>, <strong>Podkastlar</strong> və ya <strong>Canlı yayımlar</strong>.</li>
-    <li>Aktiv canlı yayımlar <code>LIVE</code> nişanı ilə göstərilir və <code>Enter</code> / <code>Shift+Enter</code> ilə oxudulur.</li>
-    <li>Həmçinin istənilən YouTube video, canlı yayım, kanal və ya pleylist linkini yapışdırıb <code>Enter</code> basa bilərsiniz.</li>
-    <li><strong>Axtarış Tarixçəsi</strong> üçün <code>Ctrl+Shift+H</code> (və ya axtarış xanasında <code>Alt+Aşağı</code>), cari siyahını süzgəcdən keçirmək üçün <code>Ctrl+Shift+F</code> (<strong>Görünüş → Siyahını süzgəclə</strong>) istifadə edin: açılan xanaya yazdığınız sözə görə artıq yüklənmiş nəticələri dərhal süzür (təmizləmək üçün boş buraxıb OK basın).</li>
-  </ul>
+  <h2>3. Google hesabı əlavə etmək və Abunəliklər (Addım-addım)</h2>
+  <p><strong>Fayl → Hesab və Abunəliklər...</strong> menyusunu açın. Hesab əlavə edilməsi könüllüdür və bütün hesab məsuliyyəti istifadəçiyə məxsusdur.</p>
+  <ol>
+    <li><strong>Üsul 1 — Ən etibarlı yol («Google ilə daxil ol»):</strong>
+      <ul>
+        <li><strong>Google ilə daxil ol</strong> düyməsini basın (API açarı tələb olunmur).</li>
+        <li>Siyahıdan brauzeri seçin (quraşdırılmış <strong>Microsoft Edge</strong> və <strong>Google Chrome</strong> birbaşa siyahıda görünür; Yandex, Brave, Opera, Vivaldi, Chromium və ya portativ brauzerlər üçün <strong>Brauzer .exe seç...</strong> düyməsini basıb onun <code>.exe</code> faylını göstərin).</li>
+        <li>Açılan pəncərədə Google hesabınıza daxil olun; YouTube açıldıqda proqram sessiyanı avtomatik saxlayacaq, pəncərəni bağlayacaq və abunəlikləri yükləyəcək.</li>
+      </ul>
+    </li>
+    <li><strong>Üsul 2 — «Brauzerdən qoş» (Portativ Firefox daxil):</strong>
+      <ul>
+        <li>Siyahıdan brauzeri seçin (ən yaxşı <strong>Firefox</strong> ilə işləyir) və düyməni basın.</li>
+        <li>Portativ Firefox istifadə edirsinizsə və profil tapılmazsa, proqram <code>Data</code> / profil qovluğunu seçməyi xahiş edəcək.</li>
+      </ul>
+    </li>
+    <li><strong>Üsul 3 — Giriş etmədən fayldan idxal (Google Takeout):</strong> <code>takeout.google.com</code> vasitəsilə YouTube abunəliklərini endirib <code>subscriptions.csv</code> faylını <strong>Abunəlik faylını idxal et...</strong> ilə yükləyin.</li>
+  </ol>
 
-  <h2>3. Oxutma idarəetməsi, Bölmələr və Taymer</h2>
-  <table>
-    <thead><tr><th>Susmaya görə qısayol</th><th>Əməliyyat</th></tr></thead>
-    <tbody>
-      <tr><td><code>Enter</code></td><td>Susmaya görə rejimdə oxut (susmaya görə yalnız səs) və ya seçilmiş kanalı / pleylisti aç</td></tr>
-      <tr><td><code>Shift+Enter</code></td><td>Video kimi oxut</td></tr>
-      <tr><td><code>Ctrl+Enter</code></td><td>Yalnız səs kimi oxut</td></tr>
-      <tr><td><code>Boşluq</code></td><td>Oxut / Fasilə (yalnız oxutma gedəndə işləyir; <code>Esc</code> sonra heç nə etmir)</td></tr>
-      <tr><td><code>Esc</code></td><td>Oxutmanı tam dayandır (və ya tam ekrandan çıx)</td></tr>
-      <tr><td><code>Shift+N</code> / <code>Shift+P</code></td><td>Siyahıda növbəti / əvvəlki trek (multimedia klaviatura və Bluetooth qulaqlıq düymələri də dəstəklənir)</td></tr>
-      <tr><td><code>G</code> / <code>Ctrl+Alt+Sol/Sağ</code></td><td>Bölmələr siyahısı / Növbəti və ya əvvəlki bölməyə keçid</td></tr>
-      <tr><td><code>Ctrl+G</code></td><td>Dəqiq vaxta keç (<code>SN</code>, <code>DD:SN</code> və ya <code>SS:DD:SN</code>)</td></tr>
-      <tr><td><code>Ctrl+Shift+B</code> / <code>Ctrl+Alt+B</code></td><td>Cari mövqeyə əlfəcin əlavə et / Əlfəcinlər siyahısını aç</td></tr>
-      <tr><td><code>Ctrl+Shift+T</code></td><td>Keçən, qalan və ümumi vaxtı səsləndir</td></tr>
-      <tr><td><code>F11</code> / <code>Alt+Enter</code></td><td>Tam ekran video rejimi</td></tr>
-      <tr><td><code>Sol / Sağ ox</code></td><td>Geri / irəli çək (susmaya görə 10 san)</td></tr>
-      <tr><td><code>Ctrl+Sol / Sağ ox</code></td><td>Sürətli çək (susmaya görə 60 san)</td></tr>
-      <tr><td><code>[</code> / <code>]</code></td><td>Sürəti azalt / artır (hər video və podkast üçün ayrıca saxlanılır)</td></tr>
-      <tr><td><code>Ctrl+R</code> / <code>Ctrl+Shift+R</code></td><td>Təkrar rejimini dəyiş / Təsadüfi ardıcıllığı aç-bağla</td></tr>
-      <tr><td><code>Ctrl+Shift+E</code></td><td>10 zolaqlı Ekvalayzer (presetlər, NVDA uyğun fərdi tənzimləmə və səs normallaşdırma)</td></tr>
-      <tr><td><code>Ctrl+Yuxarı / Aşağı ox</code></td><td>Səsi artır / azalt</td></tr>
-      <tr><td><code>M</code></td><td>Səsi bağla / aç</td></tr>
-      <tr><td><code>Backspace</code></td><td>Əvvəlki siyahıya geri qayıt</td></tr>
-    </tbody>
-  </table>
-  <p><strong>Sazlamalar → Pleyer və mühərrik</strong> bölməsində susmaya görə bağlı olan xatırlama seçimləri (<strong>Mövqeyi yadda saxla</strong>, <strong>Video/podkast üzrə sürəti yadda saxla</strong>, <strong>Əl ilə seçilmiş səs yolunu (dublyaj/dil) yadda saxla</strong>), həmçinin <strong>Təkrar</strong>, <strong>Təsadüfi ardıcıllıq</strong>, <strong>Ekvalayzer presetləri</strong> (<em>Fərdi...</em> seçildikdə yanında <strong>Tənzimlə...</strong> düyməsi görünür) və <strong>Səs normallaşdırma</strong> qurulur. <strong>Görünüş → Abunəliklərdə yeni videolar</strong> (<code>Ctrl+Shift+U</code>) və başlanğıc bildirişləri də dəstəklənir.</p>
-
-  <h2>4. Təsvir, Şərhlər, Seçilmişlər, Kanallar və Pleylistlər</h2>
+  <h2>4. Oxutma idarəsi, Fəsillər və Əlfəcinlər</h2>
   <table>
     <thead><tr><th>Qısayol</th><th>Əməliyyat</th></tr></thead>
     <tbody>
-      <tr><td><code>I</code></td><td>Videonun təsvirinə və fəsillərinə bax</td></tr>
-      <tr><td><code>C</code></td><td>Şərhlərə və cavablara bax, yeni şərh yaz (Google ilə daxil olduqda)</td></tr>
-      <tr><td><code>Ctrl+Shift+S</code></td><td><strong>Abunəlik Lenti</strong> (abunə olduğunuz kanalların son videoları)</td></tr>
-      <tr><td><code>Ctrl+H</code></td><td>Seçilmiş kanalın videolarını aç (kontekst menyusunda Kanalın canlı yayım / arxivi, Shorts və Podkastlar da var)</td></tr>
-      <tr><td><code>Ctrl+P</code></td><td>Seçilmiş kanalın pleylistlərini aç</td></tr>
-      <tr><td><code>Ctrl+B</code></td><td>Abunə ol / Abunəlikdən çıx (Google hesabı qoşulubsa hesabda, əks halda yerli)</td></tr>
-      <tr><td><code>Ctrl+E</code></td><td>Seçilmişlərə əlavə et / sil (açmaq üçün: <strong>Görünüş → Seçilmişlər</strong>; həmçinin <strong>Sonra İzlə</strong> və <strong>İzləmə Tarixçəsi</strong>)</td></tr>
-      <tr><td><code>Ctrl+L</code> / <code>Ctrl+Shift+L</code></td><td>Bəyən / Bəyənmə və ya qiyməti sil (Google hesabı tələb olunur)</td></tr>
-      <tr><td><code>Ctrl+Shift+C</code> / <code>Ctrl+O</code></td><td>Linki kopyala (çıxdıqdan sonra da buferdə qalır) / Brauzerdə aç (Link menyusunda Birbaşa axın linkini kopyala da var)</td></tr>
-      <tr><td><code>Ctrl+1</code>..<code>Ctrl+5</code></td><td>Siyahını sırala: Susmaya görə (<code>Ctrl+1</code>), Ad (<code>Ctrl+2</code>), Kanal (<code>Ctrl+3</code>), Müddət (<code>Ctrl+4</code>), Tarix (<code>Ctrl+5</code>); həmçinin <strong>Görünüş → Sırala</strong> menyusunda</td></tr>
+      <tr><td><code>Enter</code> / <code>Shift+Enter</code> / <code>Ctrl+Enter</code></td><td>Varsayılan oxut / Video kimi / Yalnız audio kimi</td></tr>
+      <tr><td><code>Space</code> / <code>Esc</code></td><td>Fasilə / Tam dayandır</td></tr>
+      <tr><td><code>Shift+N</code> / <code>Shift+P</code></td><td>Növbəti / əvvəlki trek</td></tr>
+      <tr><td><code>Sol / Sağ</code> və <code>Ctrl+Sol/Sağ</code></td><td>10 san / 60 san irəli-geri</td></tr>
+      <tr><td><code>[</code> / <code>]</code></td><td>Sürəti azalt / artır</td></tr>
+      <tr><td><code>Ctrl+Yuxarı / Aşağı</code> və <code>M</code></td><td>Səs səviyyəsi / Səsi bağla-aç</td></tr>
+      <tr><td><code>G</code> və <code>Ctrl+Alt+Sol/Sağ</code></td><td>Fəsillər siyahısı və fəsillər üzrə keçid</td></tr>
+      <tr><td><code>Ctrl+G</code></td><td>Dəqiq vaxta keçid</td></tr>
+      <tr><td><code>Ctrl+Shift+B</code> / <code>Ctrl+Alt+B</code></td><td>Əlfəcin əlavə et / Əlfəcinlər siyahısı</td></tr>
+      <tr><td><code>Ctrl+Shift+T</code></td><td>Keçən, qalan və ümumi vaxtı səsləndir</td></tr>
+      <tr><td><code>Ctrl+Shift+E</code></td><td>10 zolaqlı Ekvalayzer</td></tr>
+      <tr><td><code>I</code> / <code>C</code></td><td>Təsvir / Şərhlər</td></tr>
     </tbody>
   </table>
-  <p>Kontekst menyusunda həmçinin <strong>Altyazılar / Mətn...</strong> (<code>.txt</code>/<code>.srt</code> saxlamaq), <strong>Yüklə → Hissəni / Klipi endir...</strong> və Google hesabı ilə <strong>Onlayn pleylistə əlavə et</strong>, pleylisti adlandırmaq/silmək və videonu pleylistdən çıxarmaq mümkündür.</p>
 
-  <h2>5. Səs (MP3), Video yükləmə və Seçimli yükləmə</h2>
+  <h2>5. Audio treklər və Altyazıların Səsli Tərcüməsi (TTS — Eksperimental)</h2>
+  <p><strong>Qeyd (Eksperimental funksiya):</strong> sinxron altyazı səsləndirməsi aktiv təkmilləşdirilir və videonun altyazılarının mövcudluğundan asılıdır.</p>
   <ul>
-    <li><code>Ctrl+D</code> — səs yüklə (susmaya görə MP3; bitreyt 64–320 kbit/s Sazlamalar → Yükləmə bölməsindən seçilir).</li>
-    <li><code>Ctrl+Shift+D</code> — video yüklə (MP4/MKV/WebM və maks. keyfiyyət Sazlamalar → Yükləmə bölməsindən seçilir).</li>
-    <li><strong>Fayl → Video / pleylist linkini aç...</strong> pəncərəsində birbaşa audio və ya video yükləmək də mümkündür.</li>
-    <li>Kontekst menyusundakı <strong>Yüklə → Elementləri seç (qutucuqlarla)...</strong> pəncərəsində <code>Boşluq</code> ilə istədiyiniz video və ya pleylistləri işarələyib MP3 və ya Video kimi yükləyə bilərsiniz. <strong>Sazlamalar → Yükləmələr</strong> bölməsindən pleylist fayllarının nömrələnməsini (Nömrəsiz, <code>01. </code>, <code>01 - </code>, <code>[01] </code>) seçə bilərsiniz.</li>
-    <li><code>F6</code> — hazırda yüklənən faylın statusunu səsləndirir (faiz, yüklənmiş MB, qalan MB, təxmini vaxt).</li>
-    <li><code>Ctrl+J</code> — Yükləmə menecerini açır.</li>
+    <li><strong>Audio trek / tərcümə seç...</strong> — videonun özündə mövcud olan rəsmi audio dilləri seçir.</li>
+    <li><strong>Altyazıların Səsli Tərcüməsi (TTS — Eksperimental) (<code>F8</code>)</strong> — videonun altyazılarını seçdiyiniz dilə tərcümə edib onlayn <strong>Microsoft Neural</strong> səsləri (12 çoxdilli səs daxil: <code>Ava</code>, <code>Andrew</code>, <code>Brian</code>, <code>Emma</code>, <code>William</code>, alman <code>Seraphina</code>/<code>Florian</code>, fransız <code>Vivienne</code>/<code>Remy</code>, italyan <code>Giuseppe</code>, <code>Hyunsu</code>, <code>Thalita</code>) və ya oflayn <strong>Windows SAPI5 (64-bit və 32-bit, məs. RHVoice) / OneCore</strong> səsləri ilə oxuyur, videonun öz səsini isə qoyduğunuz səviyyədə sabit saxlayır.</li>
+  </ul>
+  <ol>
+    <li><strong>Tənzimləmələr (<code>Ctrl+,</code>) → Altyazı Səsləndirmə (TTS — Eksperimental)</strong> bölməsini açın.</li>
+    <li><strong>Tərcümə dili</strong> seçin — siyahının ən başında ardıcıl olaraq <strong>Azərbaycan</strong>, <strong>Türkçe</strong> və <strong>Русский</strong> yerləşir, sonra bütün digər dillər gəlir.</li>
+    <li><strong>Səsləndirmə mühərriki</strong> olaraq <em>Microsoft Neural</em> və ya <em>Windows SAPI5 / OneCore</em> seçin; daha sonra <strong>Səs dili</strong> (ən yuxarıda yalnız çoxdilli səsləri göstərən <em>Çoxdilli</em>, sonra Azərbaycan, Türk, Rus dilləri) və <strong>Səs</strong> seçin (həm 64-bit, həm də 32-bit SAPI5 səslər avtomatik görünür). <strong>Səsi Yoxla</strong> ilə sınaqdan keçirin.</li>
+    <li><strong>Danışıq sürəti</strong>, <strong>Səsləndirmə səsi</strong> və <strong>Səsləndirmə zamanı video səsi (%)</strong> dəyərlərini təyin edin (cümlə aralarında qalxıb-enmədən sabit qalır və bitdikdə əvvəlki səviyyəyə qayıdır).</li>
+    <li><strong>Vaxta uyğun sürətləndirmə qutusu:</strong> işarəlidirsə uzun cümlələr səs tonunu incəltmədən sürətləndirilir. İşarə <strong>götürülərsə</strong> yalnız seçdiyiniz sürətdə oxuyur, tələsmir və <strong>video bitsə belə tərcümə bitənə qədər</strong> (və ya <code>Space</code> fasilə, <code>Esc</code> / <code>F8</code> dayandırma basılana qədər) oxumağı davam etdirir.</li>
+    <li><strong>Oynatma zamanı 2 qısayol:</strong> ilk cümlələr hazır olana qədər video qısa müddət pauzada gözləyir ki, səs sinxron başlasın. <code>F8</code> (qoş/söndür) və <code>Shift+F8</code> (susmaya görə nə baş verdiyini səsli deyir, ya da Tənzimləmələrdə jurnal pəncərəsi işarələnibsə pəncərəni açır) istifadə edin.</li>
+  </ol>
+
+  <h2>6. Element seçimi (<code>Ctrl+Space</code>) və Yükləmə</h2>
+  <ul>
+    <li>İstənilən nəticə siyahısında <code>Ctrl+Space</code> basdıqda (kanallarda olduğu kimi) <strong>seçim pəncərəsi</strong> açılır: <code>Space</code> ilə işarələyin, <strong>Hamısını seç</strong>, <strong>Audio yüklə</strong> və ya <strong>Video yüklə</strong> düymələrini istifadə edin.</li>
+    <li><code>Ctrl+D</code> / <code>Ctrl+Shift+D</code> — dərhal audio (MP3/M4A/OPUS) və ya video (MP4/MKV/WebM) yükləyir.</li>
+    <li><code>F6</code> aktiv yükləmə vəziyyətini oxuyur; <code>Ctrl+J</code> Yükləmə Menecerini açır.</li>
   </ul>
 
-  <h2>6. Google hesabına giriş və Abunəlik idxal bələdçisi</h2>
-  <ul>
-    <li><code>Ctrl+S</code> (və ya <strong>Görünüş → Abunəliklərim</strong>) abunə olduğunuz kanalları açır. Google girişi edilmədikdə yalnız hesab tələb edən menyu elementləri (Bəyən/Bəyənmə, Pleylistlərim, Sonra İzlə, YTM Kitabxanam və s.) gizlədilir.</li>
-    <li><strong>Hesab məsuliyyəti:</strong> Google hesabına giriş könüllüdür və hesabın istifadəsinə görə heç kim məsuliyyət daşımır; istəsəniz ehtiyat hesabdan və ya girişsiz fayl idxalından istifadə edə bilərsiniz.</li>
-    <li><strong>Hesablar → Hesab və abunəliklər...</strong> pəncərəsində:
-      <ol>
-        <li><strong>Ən sadə üsul — «Google ilə daxil ol» düyməsi:</strong> API açarı və ya <code>client_secret.json</code> lazım deyil.
-          <ul>
-            <li><strong>Google ilə daxil ol</strong> düyməsini sıxın. Quraşdırılmış populyar brauzerlər arasından seçim pəncərəsi açılır: <strong>Microsoft Edge</strong>, <strong>Google Chrome</strong>, <strong>Yandex Browser</strong>, <strong>Brave</strong>, <strong>Opera / Opera GX</strong>, <strong>Vivaldi</strong>, <strong>Chromium</strong> (və ya əl ilə <code>.exe</code> seçmək imkanı).</li>
-            <li><strong>Aşağıdakı brauzer siyahısı:</strong> yalnız yanındakı <strong>Brauzerdən qoş</strong> düyməsi üçündür və «Google ilə daxil ol» düyməsinə təsir etmir.</li>
-            <li>Açılan pəncərədə hesabınıza daxil olub YouTube-un açılmasını gözləyin — pəncərə özü bağlanır, sessiya saxlanılır və abunəliklər yüklənir.</li>
-          </ul>
-        </li>
-        <li><strong>Alternativ — «Brauzerdən qoş» və Brauzer siyahısı:</strong> siyahı yalnız yanındakı <strong>Brauzerdən qoş</strong> düyməsi üçündür (artıq YouTube-a daxil olduğunuz brauzerdən kukiləri götürür; Firefox birbaşa işləyir, Windows-da Edge/Chrome kukiləri şifrəli ola bilər).</li>
-        <li><strong>Giriş olmadan idxal (Google Takeout):</strong> <code>takeout.google.com</code> saytından yalnız <strong>YouTube və YouTube Music → abunəliklər</strong> hissəsini ixrac edib <code>subscriptions.csv</code> (<code>.json</code>/<code>.opml</code>) faylını seçə bilərsiniz.</li>
-      </ol>
-    </li>
-  </ul>
+  <h2>7. YouTube Music bölməsi</h2>
+  <p><strong>YouTube Music</strong> menyusundan Tövsiyələr, Kəşf et, Top-çartlar, Bəyənilənlər və Kitabxana açılır. Kontekst menyusunda trek üçün <strong>Təsvir...</strong>, <strong>Mahnı sözləri...</strong>, <strong>Oxşar Musiqilər</strong> və <strong>Radio / Qarışıq Aç</strong> mövcuddur.</p>
 
-  <h2>7. Bütün Sazlamaların Ətraflı Təlimatı (<code>Ctrl+,</code>)</h2>
-  <h3>Ümumi vərəqi</h3>
+  <h2>8. Yeniləmələr, Xəta jurnalı və 2.1.0 Yenilikləri</h2>
   <ul>
-    <li><strong>Dil və Mövzu:</strong> İnterfeys dili (Sistem / Rus / İngilis / Türk / Azərbaycan) və Mövzu (Sistem / Açıq / Tünd).</li>
-    <li><strong>Səhifədəki nəticə sayı və Şərh limiti:</strong> Bir səhifədə yüklənən nəticələr (<code>25–500</code> və ya Limitsiz) və şərhlərin sayı (<code>5–200</code>).</li>
-    <li><strong>Bağladıqda sistem treyinə yığ:</strong> Pəncərəni treydə gizlədir (həmçinin <code>Ctrl+M</code> və <strong>Fayl → Sistem treyinə yığ</strong>).</li>
-    <li><strong>Başlanğıcda abunəlik bildirişləri:</strong> Birinci qutu susmaya görə <strong>bağlıdır</strong> və hesab/abunəlik yoxdursa yoxlamır. Aktiv etdikdə ikinci qutu (<strong>Yeni videolar tapıldıqda pəncərə göstər</strong>, susmaya görə aktiv) görünür.</li>
-    <li><strong>YouTube Music ölkələri (Ölkə seç...):</strong> Tövsiyələr, Yeniliklər və Top Çartlar üçün qutucuqlarla bir və ya bir neçə ölkə (Azərbaycan, Türkiyə, Rusiya, ABŞ və s.) seçməyə imkan verir.</li>
-    <li><strong>Texniki xəta jurnalı (<code>data/error.log</code>):</strong> Susmaya görə bağlıdır; yalnız texniki xətaları yazır, yanındakı düymə qovluğu açır.</li>
+    <li><strong>Tənzimləmələr → Yeniləmələr və Komponentlər</strong> bölməsindən AccessTube, <code>yt-dlp</code> və köməkçi mühərrikləri (<code>yt-dlp-ejs</code>, <code>QuickJS</code>, <code>FFmpeg</code>, <code>libmpv</code>) yeniləyə bilərsiniz.</li>
+    <li>Bütün mühərrik arxivləri (<code>BCJ2</code> sıxışdırmalı <code>libmpv</code> daxil) <code>%TEMP%</code> olmadan birbaşa <code>bin/</code> qovluğunda açılır və müvəqqəti fayllar silinir.</li>
+    <li>Başlanğıcda kritik xəta baş verərsə texniki məlumatlar <code>error.log</code> faylına yazılır.</li>
   </ul>
-
-  <h3>Əlçatanlıq vərəqi</h3>
-  <ul>
-    <li><strong>Ekran oxuyucu bildirişləri:</strong> NVDA / JAWS səsləndirməsinin əsas açarı və 4 müstəqil kateqoriya (Axtarış, Pleyer, Yükləmələr, Əməliyyatlar).</li>
-  </ul>
-
-  <h3>Yükləmələr vərəqi</h3>
-  <ul>
-    <li><strong>Qovluq, Audio/Video formatı, MP3 bitreyti, Video keyfiyyəti:</strong> MP3 (<code>64–320 kbit/s</code>), M4A/OPUS, MP4/MKV/WebM və <code>Ən yaxşı / 2160p–360p</code>.</li>
-    <li><strong>Pleylist nömrələməsi və Altyazılar:</strong> Nömrələmə üsulu (<em>Nömrəsiz</em>, <code>01. </code>, <code>01 - </code>, <code>[01] </code>) və avtomatik <code>.srt</code> altyazı yükləməsi.</li>
-  </ul>
-
-  <h3>Pleyer və Mühərrik vərəqi</h3>
-  <ul>
-    <li><strong>Susmaya görə yalnız səs / Video panelini göstər, Səs (0–100% + təhlükəsiz 120% gücləndirmə), Çəkmə və Sürət addımları.</strong></li>
-    <li><strong>Təkrar, Təsadüfi ardıcıllıq və Yadda saxlama qutuları:</strong> <em>Mövqeyi yadda saxla</em>, <em>Hər video/podkast üçün sürəti yadda saxla</em> və <em>Əl ilə seçilmiş səs yolunu (dublyaj/dil) yadda saxla</em> susmaya görə <strong>bağlıdır</strong>.</li>
-    <li><strong>Səs çıxış cihazı, Üstünlük verilən səs dili, JS mühərriki (<code>QuickJS/Deno/Node</code>) və Ekvalayzer:</strong> Presetlər + <em>Fərdi...</em> seçili olduqda görünən <strong>Tənzimlə...</strong> düyməsi (10 zolaqlı tənzimləmə) və Səs normallaşdırma.</li>
-  </ul>
-
-  <h3>Yeniləmələr və Qaynar Düymələr vərəqləri</h3>
-  <ul>
-    <li><strong>Yeniləmələr:</strong> Proqram, <code>yt-dlp</code> (Reliz / Beta kanalı) və Digər Mühərriklər (<code>yt-dlp-ejs</code>, <code>QuickJS</code>, <code>FFmpeg</code>, <code>libmpv</code>) ayrı-ayrı idarə olunur.</li>
-    <li><strong>Qaynar düymələr:</strong> Yuxarı cədvəl daxili qısayolları, aşağıdakı <strong>Qlobal qaynar düymələr</strong> isə proqram treydə və ya fonda olarkən işləyən sistem qısayollarını idarə edir.</li>
-  </ul>
-
-  <h2>8. YouTube Music (Tövsiyələr, Axtarış, Albomlar, Çartlar və Radio)</h2>
-  <ul>
-    <li>Yuxarı menyudakı ayrı <strong>YouTube Music</strong> bölməsi əsas pəncərədəki Tab sırasını pozmadan musiqi funksiyalarını verir: <strong>YouTube Music-də axtar...</strong> (Treklər, Albomlar, İfaçılar, Pleylistlər, Podkastlar), <strong>Tövsiyələr (Əsas)</strong>, <strong>Yeniliklər və Kəşf et</strong>, <strong>Top Çartlar</strong>, giriş edildikdə <strong>Bəyənilmiş musiqilər / Kitabxanam</strong> və kontekst menyusunda da olan <strong>Radio / Miks aç</strong>.</li>
-    <li>Albomları və pleylistləri <code>Enter</code> ilə aça, trekləri və ya albomları <code>Ctrl+Boşluq</code> ilə işarələyib yükləyə, eləcə də qutucuqlu seçimdən istifadə edə bilərsiniz.</li>
-  </ul>
+  <p><strong>2.1.0 yenilikləri:</strong> Eksperimental TTS Altyazı Səsləndirməsi (12 çoxdilli Neural səs + 64-bit və 32-bit SAPI5 / OneCore, pauza ilə sinxron başlanğıc, təbii səs tonu, video bitsə də tamamlama rejimi, 2 qısayol <code>F8</code>/<code>Shift+F8</code>), bütün siyahılarda <code>Ctrl+Space</code> seçimi, <code>yt-dlp 2026.12.12</code>, <code>Ctrl+M</code> trey bərpası, portativ Firefox <code>Data</code> dəstəyi və 0% səs düzəlişi.</p>
 </body>
 </html>

@@ -13,6 +13,24 @@
   <h1>What's New (Full Changelog) — AccessTube</h1>
   <p>Developer: <strong>Neyman Agayev</strong> (<a href="mailto:neyman.agayev@gmail.com">neyman.agayev@gmail.com</a>)</p>
 
+  <h2>Version 2.1.0 — AccessTube</h2>
+  <ul>
+    <li><strong>Subtitle Voiceover Translation (TTS — <em>Experimental Feature</em>):</strong>
+      <ul>
+        <li><strong>Two Voice Engines:</strong> online <strong>Microsoft Neural</strong> voices (including <strong>12 multilingual voices</strong>: <code>Ava</code>, <code>Andrew</code>, <code>Brian</code>, <code>Emma</code>, <code>William</code>, German <code>Seraphina</code> &amp; <code>Florian</code>, French <code>Vivienne</code> &amp; <code>Remy</code>, Italian <code>Giuseppe</code>, <code>Hyunsu</code>, <code>Thalita</code>) and offline <strong>Windows SAPI5 (both 64-bit and 32-bit voices including <code>TokenEnums</code> such as Elnur TTS and RHVoice) &amp; OneCore</strong>.</li>
+        <li><strong>Clean Language &amp; Multilingual Ordering:</strong> target languages place <strong>Azerbaijani</strong>, <strong>Turkish</strong>, and <strong>Russian</strong> first; <strong>Multilingual</strong> appears first in the voice language selector.</li>
+        <li><strong>Lockstep Start &amp; Natural Voice Pitch:</strong> playback holds paused until the opening phrases are ready so dubbing starts synchronously at <code>0:00</code>; speed fitting now uses <code>FFmpeg atempo</code> to preserve natural vocal pitch (eliminating chipmunk distortion).</li>
+        <li><strong>Unhurried Finish-Reading Mode (LingvoTube-style):</strong> when <em>Speed up long cues to fit subtitles</em> is unchecked, voiceover reads strictly at your configured speech rate without skipping cues and finishes reading remaining phrases even after the video ends — until complete, paused (<code>Space</code>), or stopped (<code>Esc</code> / <code>F8</code>).</li>
+        <li><strong>Constant Video Volume During Voiceover (%):</strong> sets a steady video background volume once per session (default <code>30%</code>) with no jarring pumping between phrases, restoring your original volume on stop.</li>
+        <li><strong>Two Hotkeys &amp; Quiet Progress:</strong> simplified to <code>F8</code> (toggle voiceover) and <code>Shift+F8</code> (speaks live status without opening a window by default; log window opens only when enabled in Settings), with silent stage transitions.</li>
+      </ul>
+    </li>
+    <li><strong>Multi-Select (<code>Ctrl+Space</code>) Across All Search Results:</strong> pressing <code>Ctrl+Space</code> in any YouTube or YouTube Music search list now opens the checkbox batch-selection and download dialog.</li>
+    <li><strong>In-App Engine Updates &amp; <code>libmpv</code> <code>BCJ2</code> Extraction:</strong> companion engines (<code>yt-dlp-ejs</code>, <code>QuickJS</code>, <code>FFmpeg</code>, <code>libmpv</code>) stage and unpack directly inside <code>bin/</code> instead of <code>%TEMP%</code> and delete archives afterward; adds <code>tar</code> / standalone <code>7zr.exe</code> fallback for <code>BCJ2</code>-compressed <code>libmpv</code> releases.</li>
+    <li><strong>Bundled <code>yt-dlp 2026.12.12</code> &amp; Hot-Reload Fix:</strong> eliminates the <code>Urllib3PercentREOverride</code> <code>.sub</code> error after in-app <code>yt-dlp</code> updates.</li>
+    <li><strong>YouTube Music Cleanup, <code>0%</code> Volume Fix &amp; Startup Crash Logging:</strong> added YTM <strong>Related Music</strong> and concise <strong>Description...</strong>, fixed <code>Ctrl+Down</code> at <code>0%</code> jumping back up or repeating digits, and added automatic <code>error.log</code> crash capture on startup failures.</li>
+  </ul>
+
   <h2>Version 2.0.5 — AccessTube</h2>
   <ul>
     <li><strong>Fixed Signed-In Comments Extraction:</strong> comment fetching now scopes continuation tokens to <code>engagement-panel-comments-section</code> / <code>comment-item-section</code> instead of picking non-comment <code>PAyouchat</code> tokens returned for signed-in accounts.</li>
