@@ -15,7 +15,7 @@ from urllib.parse import quote_plus
 import requests
 import yt_dlp
 
-from app.config import ConfigManager
+from app.config import ConfigManager, build_proxy_url, build_requests_proxies
 from app.paths import BIN_DIR, DATA_DIR, find_binary, resolve_cookies_file, resolve_download_folder
 
 
@@ -35,6 +35,12 @@ class VideoItem:
     published_ts: float = 0.0
     set_video_id: str = ""
     source_tab: str = ""  # "" | "yt" | "ytm"
+    is_live: bool = False
+    artist_id: str = ""
+    album: str = ""
+    album_id: str = ""
+    community_post: dict[str, Any] | None = None
+    notif_data: dict[str, Any] | None = None
 
 
 @dataclass
@@ -54,6 +60,9 @@ class CommentItem:
     reply_params: str = ""
     is_liked: bool = False
     is_disliked: bool = False
+    is_own: bool = False
+    edit_params: str = ""
+    delete_action: str = ""
 
 
 @dataclass
@@ -147,13 +156,102 @@ class YouTubeService:
         })
         self._search_state: dict[tuple[str, str, int], tuple[list[VideoItem], str | None]] = {}
         self._subtitle_info_cache: dict[str, dict[str, Any]] = {}
+        self._sponsorblock_cache: dict[tuple[str, tuple[str, ...]], list[dict[str, Any]]] = {}
+
+    def _get_proxy_url(self) -> str:
+        return build_proxy_url(self.config)
+
+    def _get_proxies(self) -> dict[str, str] | None:
+        return build_requests_proxies(self.config)
+
+    def _sync_http_proxies(self) -> None:
+        proxies = self._get_proxies()
+        self._http.proxies = dict(proxies) if proxies else {}
+
+    def _enabled_sponsorblock_categories(self) -> list[str]:
+        sb = self.config.get("sponsorblock", default={}) or {}
+        cats = sb.get("categories") or {}
+        return [k for k, on in cats.items() if on]
+
+    def fetch_sponsorblock_segments(self, video_id: str, categories: list[str] | None = None) -> list[dict[str, Any]]:
+        """Fetch SponsorBlock segments [{start, end, category, uuid}] for a YouTube video_id."""
+        vid = extract_video_id(video_id) or (video_id or "").strip()
+        if not vid:
+            return []
+        cats = list(categories if categories is not None else self._enabled_sponsorblock_categories())
+        if not cats:
+            return []
+        key = (vid, tuple(sorted(cats)))
+        cached = self._sponsorblock_cache.get(key)
+        if cached is not None:
+            return list(cached)
+
+        self._sync_http_proxies()
+        try:
+            resp = self._http.get(
+                "https://sponsor.ajay.app/api/skipSegments",
+                params={"videoID": vid, "categories": json.dumps(cats)},
+                headers={"User-Agent": "AccessTube"},
+                timeout=6,
+            )
+            if resp.status_code == 404:
+                self._sponsorblock_cache[key] = []
+                return []
+            resp.raise_for_status()
+            raw = resp.json()
+            segs: list[dict[str, Any]] = []
+            if isinstance(raw, list):
+                for entry in raw:
+                    seg = entry.get("segment")
+                    if not isinstance(seg, list) or len(seg) < 2:
+                        continue
+                    s_val = float(seg[0])
+                    e_val = float(seg[1])
+                    if e_val > s_val + 0.25:
+                        segs.append(
+                            {
+                                "start": s_val,
+                                "end": e_val,
+                                "category": str(entry.get("category") or "sponsor"),
+                                "uuid": str(entry.get("UUID") or ""),
+                            }
+                        )
+            segs.sort(key=lambda x: x["start"])
+            if len(self._sponsorblock_cache) > 64:
+                self._sponsorblock_cache.clear()
+            self._sponsorblock_cache[key] = segs
+            return list(segs)
+        except Exception:
+            return []
+
+    def test_proxy_connection(self, proxy_url: str) -> tuple[bool, str]:
+        """Verify proxy connectivity against YouTube generate_204 endpoint."""
+        url = (proxy_url or "").strip()
+        proxies = {"http": url, "https": url} if url else None
+        try:
+            r = requests.get(
+                "https://www.youtube.com/generate_204",
+                proxies=proxies,
+                headers={"User-Agent": "Mozilla/5.0"},
+                timeout=10,
+            )
+            if r.status_code in (200, 204):
+                return True, f"HTTP {r.status_code}"
+            return False, f"HTTP {r.status_code}"
+        except Exception as exc:
+            return False, str(exc)
 
     def _build_base_opts(self) -> dict[str, Any]:
+        self._sync_http_proxies()
         opts: dict[str, Any] = {
             "quiet": True,
             "no_warnings": True,
             "ignoreerrors": False,
         }
+
+        proxy_url = self._get_proxy_url()
+        if proxy_url:
+            opts["proxy"] = proxy_url
 
         ffmpeg_path = find_binary("ffmpeg.exe")
         if ffmpeg_path:
@@ -742,6 +840,51 @@ class YouTubeService:
 
         vid = str((play_nav.get("watchEndpoint") or {}).get("videoId") or "")
         if vid:
+            artist_id = ch_id
+            album_title = ""
+            album_id = ""
+            scan_runs: list[Any] = []
+            for fc in flex[1:]:
+                if isinstance(fc, dict):
+                    fc_txt = (fc.get("musicResponsiveListItemFlexColumnRenderer") or {}).get("text") or {}
+                    scan_runs.extend(fc_txt.get("runs") or [])
+            menu_obj = mr.get("menu") or {}
+            for run in scan_runs:
+                if not isinstance(run, dict):
+                    continue
+                be_r = (run.get("navigationEndpoint") or {}).get("browseEndpoint") or {}
+                rbid = str(be_r.get("browseId") or "")
+                ptype = str(
+                    ((be_r.get("browseEndpointContextSupportedConfigs") or {}).get("browseEndpointContextMusicConfig") or {}).get("pageType")
+                    or ""
+                )
+                if (rbid.startswith("MPREb_") or ptype == "MUSIC_PAGE_TYPE_ALBUM") and not album_id:
+                    album_id = rbid
+                    album_title = str(run.get("text") or "")
+                elif (rbid.startswith("UC") or ptype == "MUSIC_PAGE_TYPE_ARTIST") and not artist_id:
+                    artist_id = rbid
+            if (not album_id or not artist_id) and isinstance(menu_obj, dict):
+                from app.innertube_client import _iter_dicts
+
+                for node in _iter_dicts(menu_obj):
+                    mni = node.get("menuNavigationItemRenderer")
+                    if not isinstance(mni, dict):
+                        continue
+                    be_m = (mni.get("navigationEndpoint") or {}).get("browseEndpoint") or {}
+                    mbid = str(be_m.get("browseId") or "")
+                    mtype = str(
+                        ((be_m.get("browseEndpointContextSupportedConfigs") or {}).get("browseEndpointContextMusicConfig") or {}).get("pageType")
+                        or ""
+                    )
+                    if (mbid.startswith("MPREb_") or mtype == "MUSIC_PAGE_TYPE_ALBUM") and not album_id:
+                        album_id = mbid
+                        if not album_title:
+                            album_title = self._text_of(mni.get("text"))
+                    elif (mbid.startswith("UC") or mtype == "MUSIC_PAGE_TYPE_ARTIST") and not artist_id:
+                        artist_id = mbid
+            if not ch_id and artist_id:
+                ch_id = artist_id
+                ch_url = f"https://www.youtube.com/channel/{artist_id}"
             return VideoItem(
                 video_id=vid,
                 title=title or vid,
@@ -752,6 +895,9 @@ class YouTubeService:
                 duration_str=dur_str,
                 duration_sec=parse_duration_seconds(dur_str),
                 item_type="video",
+                artist_id=artist_id,
+                album=album_title,
+                album_id=album_id,
             )
         return None
 
@@ -1190,6 +1336,55 @@ class YouTubeService:
                 if txt:
                     return txt, footer
         return "", ""
+
+    def resolve_ytm_track_links(
+        self,
+        video_id: str,
+        auth_client: Any | None = None,
+    ) -> dict[str, str]:
+        """Resolve artist_id, artist_name, album_id, album_name for a YTM track via next endpoint."""
+        from app.innertube_client import _iter_dicts
+
+        vid = extract_video_id(video_id)
+        if not vid:
+            return {}
+        data = self._post_ytm("next", {"videoId": vid, "isAudioOnly": True}, auth_client=auth_client)
+        out: dict[str, str] = {}
+        for d in _iter_dicts(data):
+            ppvr = d.get("playlistPanelVideoRenderer")
+            if not isinstance(ppvr, dict) or str(ppvr.get("videoId") or "") != vid:
+                continue
+            byline = ppvr.get("longBylineText") or ppvr.get("shortBylineText") or {}
+            for run in byline.get("runs") or []:
+                be = (run.get("navigationEndpoint") or {}).get("browseEndpoint") or {}
+                bid = str(be.get("browseId") or "")
+                ptype = str(
+                    ((be.get("browseEndpointContextSupportedConfigs") or {}).get("browseEndpointContextMusicConfig") or {}).get("pageType")
+                    or ""
+                )
+                if (bid.startswith("UC") or ptype == "MUSIC_PAGE_TYPE_ARTIST") and not out.get("artist_id"):
+                    out["artist_id"] = bid
+                    out["artist_name"] = str(run.get("text") or "")
+                elif (bid.startswith("MPREb_") or ptype == "MUSIC_PAGE_TYPE_ALBUM") and not out.get("album_id"):
+                    out["album_id"] = bid
+                    out["album_name"] = str(run.get("text") or "")
+            for node in _iter_dicts(ppvr.get("menu") or {}):
+                mni = node.get("menuNavigationItemRenderer")
+                if not isinstance(mni, dict):
+                    continue
+                be = (mni.get("navigationEndpoint") or {}).get("browseEndpoint") or {}
+                bid = str(be.get("browseId") or "")
+                ptype = str(
+                    ((be.get("browseEndpointContextSupportedConfigs") or {}).get("browseEndpointContextMusicConfig") or {}).get("pageType")
+                    or ""
+                )
+                if (bid.startswith("UC") or ptype == "MUSIC_PAGE_TYPE_ARTIST") and not out.get("artist_id"):
+                    out["artist_id"] = bid
+                elif (bid.startswith("MPREb_") or ptype == "MUSIC_PAGE_TYPE_ALBUM") and not out.get("album_id"):
+                    out["album_id"] = bid
+            if out:
+                break
+        return out
 
     @staticmethod
     def build_yt_search_sp(search_type: str = "video", filters: dict[str, str] | None = None) -> str:
@@ -1688,6 +1883,317 @@ class YouTubeService:
             return out, has_more
         return items, False
 
+    def fetch_channel_videos_sorted_paged(
+        self,
+        channel_url_or_id: str,
+        sort_mode: str = "latest",
+        start: int = 1,
+        limit: int | None = None,
+        auth_client: Any | None = None,
+    ) -> tuple[list[VideoItem], bool]:
+        """Fetch channel videos sorted by 'latest', 'popular', or 'oldest' via InnerTube chipBarViewModel."""
+        from app.innertube_client import _extract_videos_from_browse, _iter_dicts
+
+        mode = (sort_mode or "latest").strip().lower()
+        if mode == "latest" and auth_client is None:
+            return self.fetch_channel_videos_paged(channel_url_or_id, start=start, limit=limit)
+        cid = self._resolve_channel_id(channel_url_or_id)
+        if not cid:
+            return [], False
+        page_size = self._resolve_page_limit(limit)
+        target_count = page_size if page_size > 0 else 100
+        key = (cid, f"ch_videos_{mode}", start)
+        items: list[VideoItem] = []
+        next_tok: str | None = None
+        if start > 1 and key in self._search_state:
+            buffered, next_tok = self._search_state.pop(key)
+            items.extend(buffered)
+        elif start > 1:
+            return [], False
+
+        seen_ids = {it.video_id for it in items if it.video_id}
+        first_call = (start == 1 and not items)
+        ctx = {"client": {"clientName": "WEB", "clientVersion": "2.20250101.00.00", "hl": "en", "gl": "US"}}
+
+        def _post_browse(payload: dict[str, Any]) -> dict[str, Any]:
+            if auth_client is not None and getattr(auth_client, "is_valid", lambda: False)():
+                return auth_client._post("browse", payload)
+            self._sync_http_proxies()
+            r = self._http.post("https://www.youtube.com/youtubei/v1/browse", json={"context": ctx, **payload}, timeout=15)
+            r.raise_for_status()
+            return r.json()
+
+        while len(items) < target_count and (first_call or next_tok):
+            if first_call:
+                first_call = False
+                data = _post_browse({"browseId": cid, "params": "EgZ2aWRlb3PyBgQKAjoA"})
+                if mode in ("popular", "oldest"):
+                    want = ("popular", "популяр") if mode == "popular" else ("oldest", "стар", "eski", "köhnə")
+                    chip_tok = ""
+                    for d in _iter_dicts(data):
+                        cbv = d.get("chipBarViewModel")
+                        if isinstance(cbv, dict):
+                            for ch in cbv.get("chips") or []:
+                                cvm = ch.get("chipViewModel") or {}
+                                lbl = str(cvm.get("text") or "").lower()
+                                if any(w in lbl for w in want):
+                                    chip_tok = str(
+                                        (((cvm.get("tapCommand") or {}).get("innertubeCommand") or {}).get("continuationCommand") or {}).get("token")
+                                        or ""
+                                    )
+                                    break
+                        ccr = d.get("chipCloudChipRenderer")
+                        if isinstance(ccr, dict) and not chip_tok:
+                            lbl = self._text_of(ccr.get("text")).lower()
+                            if any(w in lbl for w in want):
+                                chip_tok = str(((ccr.get("navigationEndpoint") or {}).get("continuationCommand") or {}).get("token") or "")
+                        if chip_tok:
+                            break
+                    if chip_tok:
+                        data = _post_browse({"continuation": chip_tok})
+            else:
+                data = _post_browse({"continuation": str(next_tok)})
+
+            batch = _extract_videos_from_browse(data, limit=target_count * 2)
+            added = 0
+            for it in batch:
+                if it.video_id and it.video_id not in seen_ids:
+                    seen_ids.add(it.video_id)
+                    items.append(it)
+                    added += 1
+            cand: str | None = None
+            for d in _iter_dicts(data):
+                cir = d.get("continuationItemRenderer")
+                if isinstance(cir, dict):
+                    t = ((cir.get("continuationEndpoint") or {}).get("continuationCommand") or {}).get("token")
+                    if t:
+                        cand = str(t)
+                        break
+            next_tok = cand if (cand and added > 0 and cand != next_tok) else None
+
+        if page_size > 0:
+            out = items[:page_size]
+            leftover = items[page_size:]
+            has_more = bool(leftover or next_tok)
+            if has_more:
+                self._search_state[(cid, f"ch_videos_{mode}", start + len(out))] = (leftover, next_tok)
+            return out, has_more
+        return items, False
+
+    def fetch_channel_posts_paged(
+        self,
+        channel_url_or_id: str,
+        start: int = 1,
+        limit: int | None = None,
+        auth_client: Any | None = None,
+    ) -> tuple[list[VideoItem], bool]:
+        """Fetch YouTube channel Community/Posts tab items."""
+        from app.innertube_client import _iter_dicts, _runs_text
+
+        cid = self._resolve_channel_id(channel_url_or_id)
+        if not cid:
+            return [], False
+        page_size = self._resolve_page_limit(limit)
+        target_count = page_size if page_size > 0 else 60
+        key = (cid, "ch_posts", start)
+        items: list[VideoItem] = []
+        next_tok: str | None = None
+        if start > 1 and key in self._search_state:
+            buffered, next_tok = self._search_state.pop(key)
+            items.extend(buffered)
+        elif start > 1:
+            return [], False
+
+        seen_ids = {it.video_id for it in items if it.video_id}
+        first_call = (start == 1 and not items)
+        ctx = {"client": {"clientName": "WEB", "clientVersion": "2.20250101.00.00", "hl": "en", "gl": "US"}}
+
+        def _post_browse(payload: dict[str, Any]) -> dict[str, Any]:
+            if auth_client is not None and getattr(auth_client, "is_valid", lambda: False)():
+                return auth_client._post("browse", payload)
+            self._sync_http_proxies()
+            r = self._http.post("https://www.youtube.com/youtubei/v1/browse", json={"context": ctx, **payload}, timeout=15)
+            r.raise_for_status()
+            return r.json()
+
+        while len(items) < target_count and (first_call or next_tok):
+            if first_call:
+                first_call = False
+                data = _post_browse({"browseId": cid, "params": "EgVwb3N0c_IGBAoCSgA%3D"})
+            else:
+                data = _post_browse({"continuation": str(next_tok)})
+
+            added = 0
+            for d in _iter_dicts(data):
+                bpr = d.get("backstagePostRenderer")
+                if not isinstance(bpr, dict):
+                    continue
+                pid = str(bpr.get("postId") or "")
+                if pid and pid in seen_ids:
+                    continue
+                if pid:
+                    seen_ids.add(pid)
+                author = _runs_text(bpr.get("authorText")) or ""
+                text = _runs_text(bpr.get("contentText")) or ""
+                pub = _runs_text(bpr.get("publishedTimeText"))
+                votes = _runs_text(bpr.get("voteCount")) or "0"
+                att = bpr.get("backstageAttachment") or {}
+                poll_choices: list[dict[str, str]] = []
+                att_vid = ""
+                att_title = ""
+                if isinstance(att, dict):
+                    vr = att.get("videoRenderer")
+                    if isinstance(vr, dict) and vr.get("videoId"):
+                        att_vid = str(vr["videoId"])
+                        att_title = _runs_text(vr.get("title")) or att_vid
+                    pr = att.get("pollRenderer")
+                    if isinstance(pr, dict):
+                        for ch in pr.get("choices") or []:
+                            ct = _runs_text(ch.get("text"))
+                            pct = _runs_text(ch.get("votePercentage")) or str(ch.get("votePercentageIfSelected") or "")
+                            if ct:
+                                poll_choices.append({"text": ct, "percent": pct})
+                comm_btn = ((bpr.get("actionButtons") or {}).get("commentActionButtonsRenderer") or {})
+                rep_cnt = _runs_text(((comm_btn.get("replyButton") or {}).get("buttonRenderer") or {}).get("text"))
+                preview = " ".join(text.split())
+                if not preview and att_title:
+                    preview = att_title
+                elif not preview and poll_choices:
+                    preview = " | ".join(c["text"] for c in poll_choices[:3])
+                summary = (preview[:110] + "…") if len(preview) > 110 else (preview or pid)
+                post_url = f"https://www.youtube.com/post/{pid}" if pid else f"https://www.youtube.com/channel/{cid}/posts"
+                items.append(
+                    VideoItem(
+                        video_id=pid or f"post_{len(items)}",
+                        title=summary,
+                        url=post_url,
+                        channel=author,
+                        channel_id=cid,
+                        channel_url=f"https://www.youtube.com/channel/{cid}",
+                        duration_str=f"👍 {votes}" if votes and votes != "0" else "",
+                        published=pub,
+                        item_type="video",
+                        community_post={
+                            "post_id": pid,
+                            "author": author,
+                            "text": text,
+                            "published": pub,
+                            "votes": votes,
+                            "comments_count": rep_cnt,
+                            "poll_choices": poll_choices,
+                            "attached_video_id": att_vid,
+                            "attached_video_title": att_title,
+                            "url": post_url,
+                        },
+                    )
+                )
+                added += 1
+
+            cand: str | None = None
+            for d in _iter_dicts(data):
+                cir = d.get("continuationItemRenderer")
+                if isinstance(cir, dict):
+                    t = ((cir.get("continuationEndpoint") or {}).get("continuationCommand") or {}).get("token")
+                    if t:
+                        cand = str(t)
+                        break
+            next_tok = cand if (cand and added > 0 and cand != next_tok) else None
+
+        if page_size > 0:
+            out = items[:page_size]
+            leftover = items[page_size:]
+            has_more = bool(leftover or next_tok)
+            if has_more:
+                self._search_state[(cid, "ch_posts", start + len(out))] = (leftover, next_tok)
+            return out, has_more
+        return items, False
+
+    def open_live_chat(
+        self,
+        video_url_or_id: str,
+        auth_client: Any | None = None,
+    ) -> dict[str, Any]:
+        """Initialize YouTube Live Chat or Live Chat Replay session for a video."""
+        from app.innertube_client import _iter_dicts, parse_live_chat_payload
+
+        vid = extract_video_id(video_url_or_id)
+        if not vid:
+            return {"available": False, "messages": [], "continuation": ""}
+        ctx = {"client": {"clientName": "WEB", "clientVersion": "2.20250101.00.00", "hl": "en", "gl": "US"}}
+
+        def _post_it(endpoint: str, body: dict[str, Any]) -> dict[str, Any]:
+            if auth_client is not None and getattr(auth_client, "is_valid", lambda: False)():
+                return auth_client._post(endpoint, body)
+            self._sync_http_proxies()
+            r = self._http.post(
+                f"https://www.youtube.com/youtubei/v1/{endpoint}",
+                json={"context": ctx, **body},
+                headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"},
+                timeout=12,
+            )
+            r.raise_for_status()
+            return r.json()
+
+        d0 = _post_it("next", {"videoId": vid})
+        lcr = next((n.get("liveChatRenderer") for n in _iter_dicts(d0) if isinstance(n.get("liveChatRenderer"), dict)), None)
+        if not isinstance(lcr, dict):
+            return {"available": False, "messages": [], "continuation": ""}
+
+        init_tok = ""
+        is_replay = bool(lcr.get("isReplay"))
+        for cont in lcr.get("continuations") or []:
+            if not isinstance(cont, dict):
+                continue
+            for ck in ("reloadContinuationData", "invalidationContinuationData", "timedContinuationData", "liveChatReplayContinuationData"):
+                cd = cont.get(ck)
+                if isinstance(cd, dict) and cd.get("continuation"):
+                    init_tok = str(cd["continuation"])
+                    if ck == "liveChatReplayContinuationData":
+                        is_replay = True
+                    break
+            if init_tok:
+                break
+        if not init_tok:
+            return {"available": False, "messages": [], "continuation": ""}
+
+        res = self.poll_live_chat(init_tok, auth_client=auth_client, is_replay=is_replay)
+        res["available"] = True
+        return res
+
+    def poll_live_chat(
+        self,
+        continuation: str,
+        auth_client: Any | None = None,
+        is_replay: bool = False,
+        player_offset_ms: int | None = None,
+    ) -> dict[str, Any]:
+        """Fetch next batch of live chat (or live chat replay) messages."""
+        from app.innertube_client import parse_live_chat_payload
+
+        if not continuation:
+            return {"messages": [], "continuation": "", "timeout_ms": 3000, "view_modes": [], "send_params": "", "is_replay": is_replay}
+        endpoint = "live_chat/get_live_chat_replay" if is_replay else "live_chat/get_live_chat"
+        body: dict[str, Any] = {"continuation": continuation}
+        if is_replay and player_offset_ms is not None and player_offset_ms >= 0:
+            body["currentPlayerState"] = {"playerOffsetMs": str(int(player_offset_ms))}
+        if auth_client is not None and getattr(auth_client, "is_valid", lambda: False)():
+            data = auth_client._post(endpoint, body)
+        else:
+            self._sync_http_proxies()
+            ctx = {"client": {"clientName": "WEB", "clientVersion": "2.20250101.00.00", "hl": "en", "gl": "US"}}
+            r = self._http.post(
+                f"https://www.youtube.com/youtubei/v1/{endpoint}",
+                json={"context": ctx, **body},
+                headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"},
+                timeout=12,
+            )
+            r.raise_for_status()
+            data = r.json()
+        parsed = parse_live_chat_payload(data)
+        if not parsed.get("is_replay") and is_replay:
+            parsed["is_replay"] = True
+        return parsed
+
     def fetch_shorts_feed_paged(
         self,
         start: int = 1,
@@ -2060,7 +2566,8 @@ class YouTubeService:
         def _post_next(payload: dict[str, Any]) -> dict[str, Any]:
             if auth_client is not None and getattr(auth_client, "is_valid", lambda: False)():
                 return auth_client._post("next", payload)
-            r = requests.post(
+            self._sync_http_proxies()
+            r = self._http.post(
                 "https://www.youtube.com/youtubei/v1/next",
                 json={"context": ctx, **payload},
                 headers=headers,
@@ -2247,6 +2754,34 @@ class YouTubeService:
                             reply_params = crp
                             break
 
+                edit_params = ""
+                delete_action = ""
+                is_own = bool(author.get("isCurrentUser") or props.get("isCurrentUser"))
+                # Check toolbar surface / frameworkUpdates nodes for edit & delete actions
+                for subn in _iter_dicts(tsurf):
+                    ep = subn.get("updateCommentDialogEndpoint") or subn.get("prepareToEditCommentEndpoint") or {}
+                    if isinstance(ep, dict):
+                        for inner in _iter_dicts(ep):
+                            up = inner.get("updateCommentParams")
+                            if isinstance(up, str) and up and not edit_params:
+                                edit_params = up
+                                is_own = True
+                    uce = subn.get("updateCommentEndpoint") or {}
+                    if isinstance(uce, dict) and uce.get("updateCommentParams") and not edit_params:
+                        edit_params = str(uce["updateCommentParams"])
+                        is_own = True
+                    pca = subn.get("performCommentActionEndpoint") or {}
+                    act_tok = str(pca.get("action") or "")
+                    if act_tok and (
+                        "delete" in json.dumps(subn).lower()
+                        or act_tok not in (like_act, unlike_act, dislike_act, undislike_act)
+                    ):
+                        # Only accept delete action if context explicitly references remove/delete
+                        txt_hint = json.dumps(subn).lower()
+                        if any(w in txt_hint for w in ("delete", "remove", "confirm")) and not delete_action:
+                            delete_action = act_tok
+                            is_own = True
+
                 collected.append(
                     CommentItem(
                         author=str(author.get("displayName") or "User"),
@@ -2264,6 +2799,9 @@ class YouTubeService:
                         reply_params=reply_params,
                         is_liked=is_liked,
                         is_disliked=is_disliked,
+                        is_own=is_own,
+                        edit_params=edit_params,
+                        delete_action=delete_action,
                     )
                 )
                 added_this_page += 1
@@ -2330,7 +2868,12 @@ class YouTubeService:
         import html
         import requests
 
-        resp = requests.get(sub_url, headers={"User-Agent": "Mozilla/5.0"}, timeout=15)
+        resp = requests.get(
+            sub_url,
+            headers={"User-Agent": "Mozilla/5.0"},
+            proxies=self._get_proxies(),
+            timeout=15,
+        )
         resp.raise_for_status()
         raw = resp.text
 
@@ -2480,9 +3023,14 @@ class YouTubeService:
                             break
 
         if not chosen_fmt or not chosen_fmt.get("url"):
-            return []
+            return [], False, tgt
 
-        resp = requests.get(str(chosen_fmt["url"]), headers={"User-Agent": "Mozilla/5.0"}, timeout=15)
+        resp = requests.get(
+            str(chosen_fmt["url"]),
+            headers={"User-Agent": "Mozilla/5.0"},
+            proxies=self._get_proxies(),
+            timeout=15,
+        )
         resp.raise_for_status()
         raw = resp.text
         ext = str(chosen_fmt.get("ext") or "").lower()
@@ -2819,17 +3367,33 @@ class YouTubeService:
             opts["noplaylist"] = True
 
         audio_sel = self._audio_selector()
+        sb_cfg = self.config.get("sponsorblock", default={}) or {}
+        sb_remove = bool(sb_cfg.get("remove_on_download", False))
+        sb_cats = set(self._enabled_sponsorblock_categories()) if sb_remove else set()
+
         if mode == "audio":
             audio_fmt = str(dl_cfg.get("audio_format") or "mp3").lower()
             mp3_bitrate = str(dl_cfg.get("mp3_bitrate") or "192")
             opts["format"] = f"{audio_sel}/best"
-            pps: list[dict[str, Any]] = [
+            pps: list[dict[str, Any]] = []
+            if sb_cats:
+                pps.append(
+                    {
+                        "key": "SponsorBlock",
+                        "categories": sb_cats,
+                        "api": "https://sponsor.ajay.app",
+                        "when": "after_filter",
+                    }
+                )
+            pps.append(
                 {
                     "key": "FFmpegExtractAudio",
                     "preferredcodec": audio_fmt,
                     "preferredquality": mp3_bitrate,
                 }
-            ]
+            )
+            if sb_cats:
+                pps.append({"key": "ModifyChapters", "remove_sponsor_segments": sb_cats})
             if bool(dl_cfg.get("embed_metadata_thumbnail", False)):
                 opts["writethumbnail"] = True
                 pps.append({"key": "FFmpegMetadata", "add_metadata": True})
@@ -2851,6 +3415,16 @@ class YouTubeService:
                 opts["writeautomaticsub"] = True
                 opts["subtitlesformat"] = "srt/vtt/best"
                 opts["subtitleslangs"] = langs
+            if sb_cats:
+                opts["postprocessors"] = [
+                    {
+                        "key": "SponsorBlock",
+                        "categories": sb_cats,
+                        "api": "https://sponsor.ajay.app",
+                        "when": "after_filter",
+                    },
+                    {"key": "ModifyChapters", "remove_sponsor_segments": sb_cats},
+                ]
 
         final_path = {"value": ""}
 

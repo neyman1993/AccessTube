@@ -73,6 +73,8 @@ DEFAULT_HOTKEYS: dict[str, dict[str, Any]] = {
     "bookmark_add": {"shortcut": "Ctrl+Shift+B", "enabled": True},
     "bookmarks_list": {"shortcut": "Ctrl+Alt+B", "enabled": True},
     "live_feed": {"shortcut": "", "enabled": False},
+    "live_chat": {"shortcut": "L", "enabled": True},
+    "notifications": {"shortcut": "", "enabled": False},
     "toggle_tts_dub": {"shortcut": "F8", "enabled": True},
     "tts_dub_status_window": {"shortcut": "Shift+F8", "enabled": True},
 }
@@ -156,6 +158,32 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "logging": {
         "error_log_enabled": False,
     },
+    "proxy": {
+        "enabled": False,
+        "scheme": "http",  # http | https | socks5 | socks5h
+        "host": "",
+        "port": "",
+        "username": "",
+        "password": "",
+    },
+    "sponsorblock": {
+        "enabled": False,
+        "remove_on_download": False,
+        "announce_skip": False,
+        "categories": {
+            "sponsor": False,
+            "selfpromo": False,
+            "intro": False,
+            "outro": False,
+            "interaction": False,
+            "music_offtopic": False,
+        },
+    },
+    "live_chat": {
+        "speak_new": False,
+        "mode": "top",  # top | all
+        "poll_interval": 3,
+    },
     "notifications": {
         "check_on_start": False,
         "show_popup": True,
@@ -191,6 +219,64 @@ DEFAULT_CONFIG: dict[str, Any] = {
     },
     "hotkeys": copy.deepcopy(DEFAULT_HOTKEYS),
 }
+
+
+def build_proxy_url(config_or_data: ConfigManager | dict[str, Any] | None) -> str:
+    """Build normalized proxy URL (e.g. http://user:pass@127.0.0.1:8080) or '' when disabled."""
+    from urllib.parse import quote
+
+    if config_or_data is None:
+        return ""
+    data = config_or_data.data if isinstance(config_or_data, ConfigManager) else config_or_data
+    if not isinstance(data, dict):
+        return ""
+    p = data.get("proxy")
+    if not isinstance(p, dict) or not bool(p.get("enabled", False)):
+        return ""
+    host = str(p.get("host") or "").strip()
+    if not host:
+        return ""
+    scheme = str(p.get("scheme") or "http").strip().lower()
+    if scheme not in ("http", "https", "socks5", "socks5h"):
+        scheme = "http"
+    # Strip accidental scheme prefix if user pasted full URL into host
+    if "://" in host:
+        parts = host.split("://", 1)
+        if parts[0].lower() in ("http", "https", "socks5", "socks5h"):
+            scheme = parts[0].lower()
+        host = parts[1].strip("/")
+    port = str(p.get("port") or "").strip()
+    host_port = f"{host}:{port}" if (port and ":" not in host) else host
+    user = str(p.get("username") or "").strip()
+    pwd = str(p.get("password") or "")
+    if user:
+        auth = f"{quote(user, safe='')}:{quote(pwd, safe='')}@" if pwd else f"{quote(user, safe='')}@"
+    else:
+        auth = ""
+    return f"{scheme}://{auth}{host_port}"
+
+
+def build_requests_proxies(config_or_data: ConfigManager | dict[str, Any] | None) -> dict[str, str] | None:
+    """Return requests-compatible proxies dict or None when proxy is disabled."""
+    url = build_proxy_url(config_or_data)
+    if not url:
+        return None
+    return {"http": url, "https": url}
+
+
+def apply_proxy_environment(config_or_data: ConfigManager | dict[str, Any] | None) -> None:
+    """Set or clear process-wide HTTP(S)_PROXY env vars managed by AccessTube."""
+    import os
+
+    url = build_proxy_url(config_or_data)
+    if url:
+        os.environ["ACCESSTUBE_MANAGED_PROXY"] = "1"
+        os.environ["HTTP_PROXY"] = url
+        os.environ["HTTPS_PROXY"] = url
+        os.environ["ALL_PROXY"] = url
+    elif os.environ.pop("ACCESSTUBE_MANAGED_PROXY", None):
+        for var in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"):
+            os.environ.pop(var, None)
 
 
 def _deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:

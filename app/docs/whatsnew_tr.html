@@ -13,6 +13,24 @@
   <h1>Yenilikler (Tüm Sürümler) — AccessTube</h1>
   <p>Geliştirici: <strong>Neyman Agayev</strong> (<a href="mailto:neyman.agayev@gmail.com">neyman.agayev@gmail.com</a>)</p>
 
+  <h2>Sürüm 2.2.0 — AccessTube</h2>
+  <ul>
+    <li><strong>Tüm Windows Bilgisayarlarda Sorunsuz Açılış (Dahili Resmi <code>vulkan-1.dll</code>):</strong>
+      <ul>
+        <li>Kurulum gerektirmeyen resmi dijital imzalı yedek <strong>Vulkan Loader (LunarG / Khronos Group <code>bin/deps/vulkan-1.dll</code>)</strong> pakete eklendi. Vulkan sürücüsü yüklü olmayan Windows bilgisayarlarda da (eski cihazlar, sanal makineler vb.) <code>libmpv-2.dll</code> ek kurulum istemeden açılır (sisteminde sürücüsü hazır olanlarda kendi sistem dosyası kullanılmaya devam eder).</li>
+        <li>Başlangıç hata teşhisi güçlendirildi: eksik bir sistem DLL dosyası varsa hem hata penceresi hem <code>error.log</code> eksik dosya adını doğrudan gösterir.</li>
+      </ul>
+    </li>
+    <li><strong>Canlı Yayın Sohbeti (Live Chat):</strong> erişilebilir ayrı pencere (varsayılan kısayol <code>L</code>, <strong>Oynatma → Canlı Sohbet...</strong> ve Canlı Yayınlar / Kanal Yayınlar listelerindeki bağlam menüsü — hem canlı yayınlar hem de bitmiş yayın tekrarları için). <em>Önemli Sohbet / Tüm Mesajlar</em> filtresi (seçiminiz sohbet penceresinde otomatik hatırlanır), ekran okuyucu odağını bozmadan akışı duraklatma, <strong>Ayarlar → Erişilebilirlik</strong> içinde gelen mesajları sesli okuma onay kutusu (varsayılan kapalı), Google hesabıyla mesaj gönderme ve ayrıca net biçimde ayrılmış <strong>Arka Plana Gizle</strong> (arka planda çalışıp okumaya devam eder) ile <strong>Sohbeti Kapat / <code>Esc</code> / <code>Alt+F4</code></strong> (akışı ve sesli okumayı tamamen durdurur) seçeneklerini içerir.</li>
+    <li><strong>Kanal Topluluk Gönderileri ve Video Sıralaması:</strong> kanallar için <strong>Topluluk Gönderileri</strong> (tam metin, anket sonuçları ve ekli videoyu oynatma) ile kanal videolarında <em>En Yeni / Popüler / En Eski</em> sıralaması eklendi.</li>
+    <li><strong>YouTube Bildirimleri (Zil):</strong> Google hesabı açıkken <strong>YouTube → Bildirimler</strong> akışı ve kanallar için bildirim tercihi (<em>Tümü / Kişiselleştirilmiş / Kapalı</em>).</li>
+    <li><strong>SponsorBlock (Ayarlarda Ayrı Sekme):</strong> oynatmada atlama, indirirken kesme ve kategori seçimi içeren ayrı <strong>SponsorBlock</strong> sekmesi eklendi (tüm seçenekler varsayılan olarak kapalıdır).</li>
+    <li><strong>YouTube Music — Sanatçı ve Albüm Geçişi:</strong> YTM parça bağlam menüsüne doğrudan <strong>Sanatçıyı Aç</strong> ve <strong>Albümü Aç</strong> eklendi.</li>
+    <li><strong>Kendi Yorumlarını Düzenleme / Silme ve Canlı Zaman Damgaları:</strong> kendi yorum ve yanıtlarınızı düzenleyip silebilir, video açıklaması ve yorumlardaki zaman damgalarına (<code>12:34</code>) doğrudan atlayabilirsiniz.</li>
+    <li><strong>Ağ Proxy Desteği (HTTP / HTTPS / SOCKS5):</strong> <strong>Ayarlar → Genel</strong> altında bağlantı testli proxy yapılandırması eklendi (YouTube, <code>yt-dlp</code>, <code>mpv</code>, YTM ve <code>Microsoft Neural</code> TTS ile uyumlu).</li>
+    <li><strong>TTS Altyazı Eksikliği Düzeltmesi:</strong> altyazısız videolarda oluşan <code>not enough values to unpack (expected 3, got 0)</code> hatası giderildi — artık altyazı bulunmadığı için sesli çeviri yapılamadığı açıkça bildirilir.</li>
+  </ul>
+
   <h2>Sürüm 2.1.0 — AccessTube</h2>
   <ul>
     <li><strong>Sesli Altyazı Çevirisi / Dublaj (TTS — <em>Deneysel Özellik</em>):</strong>

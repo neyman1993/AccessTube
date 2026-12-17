@@ -48,6 +48,15 @@ jobs:
           $dll = Get-ChildItem -Path _tmp -Recurse -Filter 'libmpv-2.dll' | Select-Object -First 1
           Copy-Item $dll.FullName bin\libmpv-2.dll -Force
 
+          # Fallback Vulkan loader for Windows PCs without VulkanRT/GPU Vulkan drivers
+          New-Item -ItemType Directory -Force -Path bin\deps | Out-Null
+          Invoke-WebRequest -Uri 'https://sdk.lunarg.com/sdk/download/latest/windows/vulkan-runtime-components.zip' -OutFile _tmp\vk.zip
+          Expand-Archive _tmp\vk.zip -DestinationPath _tmp\vk
+          $vkDll = Get-ChildItem -Path _tmp\vk -Recurse -Filter 'vulkan-1.dll' | Where-Object { $_.Directory.Name -eq 'x64' } | Select-Object -First 1
+          $vkLic = Get-ChildItem -Path _tmp\vk -Recurse -Filter 'VulkanRT-License.txt' | Select-Object -First 1
+          if ($vkDll) { Copy-Item $vkDll.FullName bin\deps\vulkan-1.dll -Force }
+          if ($vkLic) { Copy-Item $vkLic.FullName bin\deps\VulkanRT-License.txt -Force }
+
           # FFmpeg (try gyan.dev with fallback to GitHub BtbN/FFmpeg-Builds mirror)
           try {
             Invoke-WebRequest -Uri 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip' -OutFile _tmp\ffmpeg.zip

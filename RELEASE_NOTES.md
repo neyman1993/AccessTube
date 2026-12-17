@@ -1,4 +1,14 @@
 [lang:ru]
+### Что нового в версии 2.2.0 (**AccessTube**):
+- **Надёжный запуск на всех ПК с Windows (встроенный официальный `vulkan-1.dll`)**:
+  - В сборку добавлен официальный резервный компонент **Vulkan Loader (`bin/deps/vulkan-1.dll` от LunarG / Khronos с действующей цифровой подписью)**: на компьютерах без установленных Vulkan-драйверов видеокарты (старые ноутбуки, виртуальные машины, чистые сборки Windows) `libmpv-2.dll` теперь загружается сразу «из коробки» (при наличии родного драйвера Windows продолжает использоваться системная версия)
+  - Улучшена диагностика запуска: при нехватке любой системной библиотеки окно ошибки и `error.log` сразу показывают её точное имя
+- **Чат прямой трансляции (Live Chat)**: отдельное доступное немодальное окно (клавиша `L`, **Воспроизведение → Чат трансляции...** и контекстное меню в списках трансляций — как для живых эфиров, так и для записей стримов) с режимами *Верхний чат / Все сообщения* (запоминается в окне чата), паузой ленты, флажком озвучки в **Настройки → Спец. возможности** (выкл. по умолчанию), отправкой сообщений при входе в Google и раздельным поведением **Скрыть в фоне** (остаётся работать в фоне) и **Закрыть чат / `Esc`** (полностью останавливает чат и озвучку)
+- **Вкладка «Сообщество» канала, сортировка видео канала и Уведомления («Колокольчик»)**: просмотр постов сообщества и опросов с быстрым запуском прикреплённых видео, сортировка видео канала (*Сначала новые / Популярные / Сначала старые*), лента **YouTube → Уведомления** и управление уведомлениями канала (*Все / Персонализированные / Отключены*)
+- **SponsorBlock (отдельная вкладка в Настройках)**: пропуск рекламных вставок, саморекламы, интро, титров и просьб подписаться при просмотре и их вырезание при скачивании (все опции по умолчанию выключены)
+- **YouTube Music, комментарии и таймкоды**: добавлены **Открыть исполнителя** и **Открыть альбом** в YTM, редактирование/удаление собственных комментариев и переход к таймкодам (`12:34`) прямо из описания и комментариев
+- **Сетевой прокси и исправление TTS без субтитров**: добавлена настройка HTTP/HTTPS/SOCKS5 прокси с тестом подключения (для YouTube, `yt-dlp`, `mpv`, YTM и `Microsoft Neural` TTS); устранена ошибка `not enough values to unpack (expected 3, got 0)` на видео без субтитров — теперь программа понятно сообщает, что субтитров нет
+
 ### Что нового в версии 2.1.0 (**AccessTube**):
 - **Голосовая озвучка субтитров с переводом (TTS — *экспериментальная функция*)**:
   - **2 движка озвучки на выбор**: онлайн-голоса **Microsoft Neural** (включая 12 мультиязычных голосов: `Ava`, `Andrew`, `Brian`, `Emma`, `William`, немецкие `Seraphina` / `Florian`, французские `Vivienne` / `Remy`, итальянский `Giuseppe`, `Hyunsu`, `Thalita`) и офлайн-голоса **Windows SAPI5 (поддерживаются как 64-битные, так и 32-битные голоса, например RHVoice) и OneCore**
@@ -54,6 +64,16 @@
 - **Умные загрузки и опции истории**: автоматический пропуск уже скачанных видео (`download_archive`), а также выключенные по умолчанию опции вшивания обложки/тегов и синхронизации истории просмотров с YouTube
 
 [lang:tr]
+### Sürüm 2.2.0 yenilikleri (**AccessTube**):
+- **Tüm Windows Bilgisayarlarda Sorunsuz Açılış (Dahili Resmi `vulkan-1.dll`)**:
+  - Pakete dijital imzalı resmi yedek **Vulkan Loader (`bin/deps/vulkan-1.dll` — LunarG / Khronos)** eklendi: Vulkan sürücüsü olmayan Windows bilgisayarlarda bile `libmpv-2.dll` ek kurulum gerektirmeden doğrudan açılır (sisteminde sürücüsü hazır olanlarda kendi sistem dosyası kullanılmaya devam eder)
+  - Başlangıç hata teşhisi geliştirildi: eksik bir sistem DLL dosyası varsa hata penceresi ve `error.log` doğrudan dosya adını gösterir
+- **Canlı Yayın Sohbeti (Live Chat)**: `L` kısayolu, **Oynatma → Canlı Sohbet...** ve Canlı Yayınlar / Kanal Yayınlar menüleriyle açılan erişilebilir pencere (*Önemli Sohbet / Tüm Mesajlar* seçimi sohbet penceresinde hatırlanır, akış duraklatma, **Ayarlar → Erişilebilirlik** içinde sesli okuma onay kutusu [varsayılan kapalı], Google ile mesaj gönderme ve ayrıca **Arka Plana Gizle** [arka planda çalışmaya devam eder] ile **Sohbeti Kapat / `Esc`** [akışı ve okumayı tamamen durdurur])
+- **Kanal Topluluk Gönderileri, Video Sıralaması ve Bildirimler (Zil)**: anket ve ekli video destekli **Topluluk Gönderileri**, kanal videolarında *En Yeni / Popüler / En Eski* sıralaması, **YouTube → Bildirimler** akışı ve kanal bildirim ayarları
+- **SponsorBlock (Ayarlarda Ayrı Sekme)**: oynatmada atlama, indirirken kesme ve kategori seçimi içeren ayrı **SponsorBlock** sekmesi eklendi (tüm seçenekler varsayılan olarak kapalıdır)
+- **YouTube Music, Kendi Yorumların ve Canlı Zaman Damgaları**: YTM'de **Sanatçıyı Aç** / **Albümü Aç**, kendi yorumlarını düzenleme/silme ve açıklama/yorum içindeki zaman damgalarına (`12:34`) tek tıkla atlama
+- **Ağ Proxy Desteği ve TTS Altyazısız Video Düzeltmesi**: test düğmeli HTTP/HTTPS/SOCKS5 proxy desteği eklendi; altyazısız videolarda oluşan `not enough values to unpack (expected 3, got 0)` hatası düzeltilerek kullanıcıya net açıklama sunulur
+
 ### Sürüm 2.1.0 yenilikleri (**AccessTube**):
 - **Sesli Altyazı Çevirisi / Dublaj (TTS — *Deneysel Özellik*)**:
   - **2 Seslendirme Motoru**: çevrimiçi **Microsoft Neural** sesleri (12 çok dilli ses dahil: `Ava`, `Andrew`, `Brian`, `Emma`, `William`, Almanca `Seraphina` / `Florian`, Fransızca `Vivienne` / `Remy`, İtalyanca `Giuseppe`, `Hyunsu`, `Thalita`) ve çevrimdışı **Windows SAPI5 (hem 64-bit hem 32-bit sesler desteklenir, ör. RHVoice) / OneCore**
@@ -109,6 +129,16 @@
 - **İndirme Arşivi, Kapak/Etiket ve Geçmiş Eşitleme**: indirilenleri atlama ve varsayılan kapalı etiket/kapak gömme ile YouTube izleme geçmişi eşitleme seçenekleri
 
 [lang:en]
+### What's new in v2.2.0 (**AccessTube**):
+- **Out-of-the-Box Windows Startup Compatibility (Bundled Official `vulkan-1.dll`)**:
+  - Bundles the official digitally signed fallback **Vulkan Loader (`bin/deps/vulkan-1.dll` from LunarG / Khronos Group)**: `libmpv-2.dll` now launches cleanly even on Windows systems without Vulkan GPU drivers or Vulkan Runtime installed (while systems that already have a native driver continue using the system DLL)
+  - Enhanced startup crash diagnostics: missing system DLL dependencies are identified explicitly in both the error dialog and `error.log`
+- **Accessible Live Chat Window**: non-modal Live Chat dialog (`L` shortcut, **Playback → Live Chat...**, and context menus on Live / Channel Streams lists for active broadcasts and replays) with *Top Chat / All Messages* (auto-remembered inside the chat window), feed pause, incoming speech toggle in **Settings → Accessibility** (off by default), message sending when signed in with Google, plus distinct **Hide in Background** (keeps running/speaking in the background) and **Close Chat / `Esc`** (stops polling and speech completely)
+- **Channel Community Posts, Video Sorting & Account Notifications (Bell)**: **Community Posts** viewer (with poll results and attached video playback), server-side channel video sorting (*Latest / Popular / Oldest*), **YouTube → Notifications** inbox, and per-channel notification preferences
+- **SponsorBlock (Dedicated Settings Tab)**: skip sponsor/intro/outro/self-promo segments during playback or strip them on download (all options off by default)
+- **YouTube Music, Comment Editing & Live Timestamps**: **Open Artist** and **Open Album** on YTM tracks, edit/delete your own comments and replies, and jump straight to timestamps (`12:34`) inside video descriptions and comments
+- **Network Proxy & TTS Missing-Subtitles Fix**: HTTP/HTTPS/SOCKS5 proxy settings with test button across YouTube, `yt-dlp`, `mpv`, YTM, and `Microsoft Neural` TTS; fixed `not enough values to unpack (expected 3, got 0)` when a video has no subtitles
+
 ### What's new in v2.1.0 (**AccessTube**):
 - **Subtitle Voiceover Translation (TTS — *Experimental Feature*)**:
   - **Two Voice Engines**: online **Microsoft Neural** voices (including 12 multilingual personas: `Ava`, `Andrew`, `Brian`, `Emma`, `William`, German `Seraphina` / `Florian`, French `Vivienne` / `Remy`, Italian `Giuseppe`, `Hyunsu`, `Thalita`) and offline **Windows SAPI5 (both 64-bit and 32-bit voices supported) / OneCore**
@@ -164,6 +194,16 @@
 - **Download Archive Skip & Opt-In Tags / History Sync**: skips already-downloaded videos, plus off-by-default metadata/cover embedding and YouTube Watch History sync
 
 [lang:az]
+### 2.2.0 versiyasındakı yeniliklər (**AccessTube**):
+- **Bütün Windows Kompüterlərdə Problemsiz Başlanğıc (Daxili Rəsmi `vulkan-1.dll`)**:
+  - Paketinə rəqəmsal imzalı rəsmi ehtiyat **Vulkan Loader (`bin/deps/vulkan-1.dll` — LunarG / Khronos Group)** əlavə edildi: Vulkan qrafika drayveri olmayan Windows kompüterlərdə belə `libmpv-2.dll` əlavə paket quraşdırmadan dərhal işə düşür (sistemdə Vulkan varsa, doğma sistem faylından istifadə davam edir)
+  - Başlanğıc diaqnostikası təkmilləşdirildi: çatışmayan sistem DLL faylı olduqda xəta pəncərəsi və `error.log` onun dəqiq adını göstərir
+- **Canlı Yayım Söhbəti (Live Chat)**: `L` qısayolu, **Oxutma → Canlı Söhbət...** və Canlı Yayımlar / Kanal Yayımları menyuları ilə açılan əlçatan pəncərə (*Əsas Söhbət / Bütün Mesajlar* seçimi pəncərədə yadda saxlanır, axını dayandırma, **Tənzimləmələr → Əlçatanlıq** bölməsində səsli oxuma qutusu [susmaya görə söndürülüb], Google hesabı ilə mesaj göndərmə və ayrıca **Arxa Planda Gizlət** [arxa planda işləyir] ilə **Söhbəti Bağla / `Esc`** [sorğunu və səsləndirməni tam dayandırır])
+- **Kanal İcma Paylaşımları, Video Sıralaması və Bildirişlər (Zəng)**: sorğu və əlavə video dəstəkli **İcma Paylaşımları**, kanal videolarında *Ən Yenilər / Populyar / Ən Köhnələr* sıralaması, **YouTube → Bildirişlər** bölməsi və kanal bildiriş seçimləri
+- **SponsorBlock (Tənzimləmələrdə Ayrı Vərəq)**: izləyərkən keçmə, endirərkən kəsmə və kateqoriya seçimləri olan ayrı **SponsorBlock** vərəqi əlavə edildi (bütün seçimlər susmaya görə söndürülüb)
+- **YouTube Music, Şərhlərin Redaktəsi və Canlı Vaxt Nişanları**: YTM-də **İfaçını Aç** / **Albomu Aç**, öz şərh və cavablarını redaktə/silmə və təsvir/şərh içindəki vaxt nişanlarına (`12:34`) birbaşa keçid
+- **Şəbəkə Proxy və TTS Altyazı Xətası Düzəlişi**: yoxlama düyməli HTTP/HTTPS/SOCKS5 proxy dəstəyi əlavə olundu; altyazısız videolarda yaranan `not enough values to unpack (expected 3, got 0)` xətası düzəldilərək aydın məlumat verilir
+
 ### 2.1.0 versiyasındakı yeniliklər (**AccessTube**):
 - **Altyazıların Səsli Tərcüməsi / Dublyaj (TTS — *Eksperimental funksiya*)**:
   - **2 Səsləndirmə Mühərriki**: onlayn **Microsoft Neural** səsləri (12 çoxdilli səs daxil olmaqla: `Ava`, `Andrew`, `Brian`, `Emma`, `William`, alman `Seraphina` / `Florian`, fransız `Vivienne` / `Remy`, italyan `Giuseppe`, `Hyunsu`, `Thalita`) və oflayn **Windows SAPI5 (həm 64-bit, həm də 32-bit səslər dəstəklənir, məs. RHVoice) / OneCore**

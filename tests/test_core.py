@@ -312,7 +312,7 @@ def test_ui_frame_and_dialogs_construct(tmp_path: Path, monkeypatch) -> None:
 
         settings_dlg = SettingsDialog(frame, cfg)
         assert settings_dlg.theme_choice.GetCount() == 3
-        assert settings_dlg.notebook.GetPageCount() == 7
+        assert settings_dlg.notebook.GetPageCount() == 8
         assert settings_dlg.audio_device_choice.GetCount() >= 1
         assert settings_dlg.speech_cat_panel.IsShown() is False
         settings_dlg.speech_cb.SetValue(True)
@@ -831,8 +831,6 @@ def test_v160_features(tmp_path: Path, monkeypatch) -> None:
         hp = (docs_dir / f"help_{lang}.html").read_text(encoding="utf-8")
         assert "1.6.0" in wn
         assert "Ctrl+Shift+T" in hp and "G" in hp
-        assert "sponsorblock" not in wn.lower()
-        assert "sponsorblock" not in hp.lower()
 
     # 5. Dialogs & MainFrame v1.6.0 behavior
     app = wx.App(False)
@@ -3448,8 +3446,8 @@ def test_v210_sapi32_unhurried_finish_after_video_and_docs(tmp_path: Path, monke
     from app.version import APP_VERSION
     from app.youtube_service import VideoItem
 
-    # 1. Version bumped to 2.1.0 and release notes + 4 guides mention 2.1.0 and Experimental TTS
-    assert APP_VERSION == "2.1.0"
+    # 1. Version bumped to >= 2.1.0 and release notes + 4 guides mention 2.1.0 and Experimental TTS
+    assert tuple(int(p) for p in APP_VERSION.split(".")) >= (2, 1, 0)
     root = Path(__file__).resolve().parent.parent
     rel_txt = (root / "RELEASE_NOTES.md").read_text(encoding="utf-8")
     for tag in ("[lang:ru]", "[lang:tr]", "[lang:en]", "[lang:az]", "2.1.0"):
@@ -3465,7 +3463,7 @@ def test_v210_sapi32_unhurried_finish_after_video_and_docs(tmp_path: Path, monke
         ("whatsnew_az.html", "Eksperimental"),
     ):
         htxt = (root / "app" / "docs" / fname).read_text(encoding="utf-8")
-        assert "2.1.0" in htxt and word in htxt
+        assert (APP_VERSION in htxt or "2.1.0" in htxt) and word in htxt
 
     # 2. 32-bit SAPI5 voices format cleanly, synthesize real WAV via SysWOW64 cscript, and load in SettingsDialog
     s32 = TtsVoice(
@@ -3656,6 +3654,288 @@ def test_v210_sapi32_unhurried_finish_after_video_and_docs(tmp_path: Path, monke
             frame.Destroy()
     finally:
         app.Destroy()
+
+
+def test_vulkan_fallback_and_pe_diagnostics(tmp_path: Path, monkeypatch) -> None:
+    import ctypes
+    import main as main_mod
+    from app import paths as paths_mod
+
+    libmpv = paths_mod.BIN_DIR / "libmpv-2.dll"
+    if libmpv.is_file():
+        imps = [x.lower() for x in paths_mod.get_pe_imported_dlls(libmpv)]
+        assert "vulkan-1.dll" in imps
+        assert paths_mod.diagnose_dll_dependencies(libmpv) == []
+
+    fake_deps = tmp_path / "deps"
+    fake_deps.mkdir()
+    fake_vk = fake_deps / "vulkan-1.dll"
+    fake_vk.write_bytes(b"MZ")
+
+    monkeypatch.setattr(paths_mod, "BIN_DEPS_DIR", fake_deps)
+    monkeypatch.setattr(paths_mod.sys, "platform", "win32")
+
+    calls: list[str] = []
+    added_dirs: list[str] = []
+
+    def _fake_windll(name: str):
+        calls.append(name)
+        if name == "vulkan-1.dll":
+            raise FileNotFoundError("no system vulkan")
+        return object()
+
+    monkeypatch.setattr(ctypes, "WinDLL", _fake_windll)
+    monkeypatch.setattr(paths_mod.os, "add_dll_directory", lambda d: added_dirs.append(d), raising=False)
+    monkeypatch.setenv("PATH", r"C:\Windows\System32")
+
+    paths_mod._ensure_vulkan_runtime_fallback()
+    assert calls == ["vulkan-1.dll", str(fake_vk)]
+    assert added_dirs == [str(fake_deps)]
+    assert paths_mod.os.environ["PATH"].split(paths_mod.os.pathsep)[0] == str(fake_deps)
+
+    # _describe_startup_failure appends missing DLL details when diagnose detects one
+    monkeypatch.setattr(paths_mod, "diagnose_dll_dependencies", lambda _p=None: ["vulkan-1.dll"])
+    if libmpv.is_file():
+        msg = main_mod._describe_startup_failure(OSError("ctypes.CDLL could not load libmpv-2.dll"))
+        assert "Missing system DLL dependency: vulkan-1.dll" in msg
+
+
+def test_v220_subtitles_proxy_sponsorblock_chat_timestamps_and_ytm(tmp_path: Path, monkeypatch) -> None:
+    import os
+    import wx
+    from app.config import (
+        DEFAULT_CONFIG,
+        DEFAULT_HOTKEYS,
+        ConfigManager,
+        apply_proxy_environment,
+        build_proxy_url,
+    )
+    from app.innertube_client import parse_live_chat_payload
+    from app.ui.details_dialogs import (
+        CommunityPostDialog,
+        LiveChatDialog,
+        extract_timestamps_from_text,
+    )
+    from app.ui.main_frame import MainFrame
+    from app.ui.settings_dialog import SettingsDialog
+    from app.ui.tab_pane import SearchListTab
+    from app.version import APP_VERSION
+    from app.youtube_service import VideoItem, YouTubeService
+
+    assert APP_VERSION == "2.2.0"
+    assert DEFAULT_HOTKEYS["live_chat"]["shortcut"] == "L"
+    assert "notifications" in DEFAULT_HOTKEYS
+    assert DEFAULT_CONFIG["live_chat"]["speak_new"] is False
+    assert DEFAULT_CONFIG["proxy"]["enabled"] is False
+    assert DEFAULT_CONFIG["sponsorblock"]["enabled"] is False
+    assert DEFAULT_CONFIG["sponsorblock"]["remove_on_download"] is False
+    assert all(v is False for v in DEFAULT_CONFIG["sponsorblock"]["categories"].values())
+
+    cfg = ConfigManager(tmp_path / "cfg.json")
+
+    # 1. Proxy URL builder & cleanup
+    assert build_proxy_url(cfg) == ""
+    cfg.data["proxy"] = {
+        "enabled": True,
+        "scheme": "socks5h",
+        "host": "127.0.0.1",
+        "port": "1080",
+        "username": "u ser",
+        "password": "p@s",
+    }
+    px = build_proxy_url(cfg)
+    assert px == "socks5h://u%20ser:p%40s@127.0.0.1:1080"
+    yt = YouTubeService(cfg)
+    assert yt._build_base_opts().get("proxy") == px
+    apply_proxy_environment(cfg)
+    assert os.environ.get("HTTPS_PROXY") == px
+    cfg.data["proxy"]["enabled"] = False
+    apply_proxy_environment(cfg)
+    assert "HTTPS_PROXY" not in os.environ
+
+    # 2. Regression: video with NO subtitles returns ([], False, 'tr') instead of crashing on unpack
+    yt._subtitle_info_cache["T5buNkXwy1Q"] = {"subtitles": {}, "automatic_captions": {}}
+    raw_cues, needs_tr, tgt = yt.fetch_raw_timed_subtitles("https://www.youtube.com/watch?v=T5buNkXwy1Q", "tr")
+    assert raw_cues == [] and needs_tr is False and tgt == "tr"
+    assert yt.fetch_timed_subtitles_for_dub("https://www.youtube.com/watch?v=T5buNkXwy1Q", "tr") == []
+
+    # 3. Live timestamps parser
+    ts = extract_timestamps_from_text("Intro 0:15, Topic 12:34, Deep Dive 1:05:20, dup 12:34, invalid 99:99")
+    assert ts == [("0:15", 15.0), ("12:34", 754.0), ("1:05:20", 3920.0)]
+
+    # 4. Live Chat payload parser (live + replay)
+    lc = parse_live_chat_payload(
+        {
+            "continuationContents": {
+                "liveChatContinuation": {
+                    "actions": [
+                        {
+                            "addChatItemAction": {
+                                "item": {
+                                    "liveChatTextMessageRenderer": {
+                                        "id": "m1",
+                                        "authorName": {"simpleText": "Ali"},
+                                        "message": {"runs": [{"text": "Salam"}]},
+                                        "timestampText": {"simpleText": "1:02"},
+                                        "authorBadges": [{"liveChatAuthorBadgeRenderer": {"tooltip": "Moderator"}}],
+                                    }
+                                }
+                            }
+                        },
+                        {
+                            "replayChatItemAction": {
+                                "actions": [
+                                    {
+                                        "addChatItemAction": {
+                                            "item": {
+                                                "liveChatPaidMessageRenderer": {
+                                                    "id": "m2",
+                                                    "authorName": {"simpleText": "Veli"},
+                                                    "purchaseAmountText": {"simpleText": "$5.00"},
+                                                    "message": {"simpleText": "Great stream!"},
+                                                    "timestampText": {"simpleText": "2:00"},
+                                                }
+                                            }
+                                        }
+                                    }
+                                ]
+                            }
+                        },
+                    ],
+                    "continuations": [{"invalidationContinuationData": {"continuation": "tok_next", "timeoutMs": 2500}}],
+                    "header": {
+                        "liveChatHeaderRenderer": {
+                            "viewSelector": {
+                                "sortFilterSubMenuRenderer": {
+                                    "subMenuItems": [
+                                        {"title": "Top chat", "continuation": {"reloadContinuationData": {"continuation": "tok_top"}}},
+                                        {"title": "Live chat", "continuation": {"reloadContinuationData": {"continuation": "tok_all"}}},
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "actionPanel": {
+                        "liveChatMessageInputRenderer": {
+                            "sendButton": {"buttonRenderer": {"serviceEndpoint": {"sendLiveChatMessageEndpoint": {"params": "sp_xyz"}}}}
+                        }
+                    },
+                }
+            }
+        }
+    )
+    assert len(lc["messages"]) == 2
+    assert lc["messages"][0]["author"] == "Ali" and lc["messages"][0]["badge"] == "Moderator"
+    assert lc["messages"][1]["text"] == "[$5.00] Great stream!"
+    assert lc["continuation"] == "tok_next" and lc["timeout_ms"] == 2500 and lc["send_params"] == "sp_xyz"
+    assert len(lc["view_modes"]) == 2
+
+    # 5. YTM Artist & Album browseId extraction
+    ym_parsed = yt._parse_ytm_music_item(
+        {
+            "musicResponsiveListItemRenderer": {
+                "flexColumns": [
+                    {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "Kuzu Kuzu"}]}}},
+                    {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                            "text": {
+                                "runs": [
+                                    {
+                                        "text": "Tarkan",
+                                        "navigationEndpoint": {
+                                            "browseEndpoint": {
+                                                "browseId": "UCQm-Fc8TAF3c1hJffBPjxgw",
+                                                "browseEndpointContextSupportedConfigs": {
+                                                    "browseEndpointContextMusicConfig": {"pageType": "MUSIC_PAGE_TYPE_ARTIST"}
+                                                },
+                                            }
+                                        },
+                                    },
+                                    {"text": " • "},
+                                    {
+                                        "text": "Karma",
+                                        "navigationEndpoint": {
+                                            "browseEndpoint": {
+                                                "browseId": "MPREb_12345",
+                                                "browseEndpointContextSupportedConfigs": {
+                                                    "browseEndpointContextMusicConfig": {"pageType": "MUSIC_PAGE_TYPE_ALBUM"}
+                                                },
+                                            }
+                                        },
+                                    },
+                                ]
+                            }
+                        }
+                    },
+                ],
+                "overlay": {
+                    "musicItemThumbnailOverlayRenderer": {
+                        "content": {
+                            "musicPlayButtonRenderer": {
+                                "playNavigationEndpoint": {"watchEndpoint": {"videoId": "abc123def45"}}
+                            }
+                        }
+                    }
+                },
+            }
+        }
+    )
+    assert ym_parsed is not None
+    assert ym_parsed.artist_id == "UCQm-Fc8TAF3c1hJffBPjxgw"
+    assert ym_parsed.album == "Karma" and ym_parsed.album_id == "MPREb_12345"
+
+    # 6. Stream detection for context-menu Live Chat visibility
+    fake_tab = type("_T", (), {"_paging_source": {"kind": "live_feed"}})()
+    fake_ch_streams = type("_T", (), {"_paging_source": {"kind": "channel_streams"}})()
+    fake_reg = type("_T", (), {"_paging_source": {"kind": "search", "search_type": "video"}})()
+    live_vid = VideoItem(video_id="v1", title="Stream", url="https://youtube.com/watch?v=v1", duration_str="LIVE", item_type="video")
+    ended_in_streams = VideoItem(video_id="v2", title="Old Stream", url="https://youtube.com/watch?v=v2", duration_str="1:20:00", item_type="video")
+    normal_vid = VideoItem(video_id="v3", title="Normal", url="https://youtube.com/watch?v=v3", duration_str="5:00", item_type="video")
+    assert MainFrame._is_item_stream_for_chat(live_vid, fake_reg) is True
+    assert MainFrame._is_item_stream_for_chat(ended_in_streams, fake_tab) is True
+    assert MainFrame._is_item_stream_for_chat(ended_in_streams, fake_ch_streams) is True
+    assert MainFrame._is_item_stream_for_chat(normal_vid, fake_reg) is False
+
+    # 7. UI checks: Settings SponsorBlock tab defaults off, Proxy & LiveChat controls, CommunityPost & LiveChat dialogs
+    app = wx.App(False)
+    try:
+        sd = SettingsDialog(None, cfg)
+        try:
+            tabs = [sd.notebook.GetPageText(i) for i in range(sd.notebook.GetPageCount())]
+            assert any("SponsorBlock" in t for t in tabs)
+            assert sd.sb_enable_cb.GetValue() is False
+            assert sd.sb_download_cb.GetValue() is False
+            assert sd.sb_announce_cb.GetValue() is False
+            assert all(cb.GetValue() is False for cb in sd.sb_cat_cbs.values())
+            assert sd.lc_speak_cb.GetValue() is False
+            assert not hasattr(sd, "lc_mode_choice")
+        finally:
+            sd.Destroy()
+
+        cp_dlg = CommunityPostDialog(
+            None,
+            {
+                "author": "Channel",
+                "text": "Hello poll",
+                "poll_choices": [{"text": "Yes", "percent": "70%"}],
+                "attached_video_id": "dQw4w9WgXcQ",
+                "attached_video_title": "Attached",
+            },
+        )
+        cp_dlg.Destroy()
+
+        lc_dlg = LiveChatDialog(None, yt, cfg)
+        lc_dlg._apply_batch(0, lc, True)
+        assert lc_dlg.chat_list.GetItemCount() == 2
+        lc_dlg._hide_in_background()
+        assert not lc_dlg._stop_event.is_set()
+        lc_dlg._close_and_stop()
+        assert lc_dlg._stop_event.is_set()
+        lc_dlg.Destroy()
+    finally:
+        app.Destroy()
+
+
 
 
 

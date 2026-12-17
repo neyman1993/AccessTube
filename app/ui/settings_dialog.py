@@ -11,7 +11,7 @@ import wx
 
 from app.accessibility import SPEECH_CATEGORIES, speaker
 from app.app_updater import AppUpdateResult, check_app_updates
-from app.config import DEFAULT_GLOBAL_HOTKEYS, DEFAULT_HOTKEYS, ConfigManager
+from app.config import DEFAULT_GLOBAL_HOTKEYS, DEFAULT_HOTKEYS, ConfigManager, apply_proxy_environment, build_proxy_url
 from app.engine_updater import (
     EngineComponentUpdate,
     check_all_engine_updates,
@@ -153,6 +153,7 @@ class SettingsDialog(wx.Dialog):
         self._build_downloads_tab()
         self._build_playback_tab()
         self._build_tts_tab()
+        self._build_sponsorblock_tab()
         self._build_updates_tab()
         self._build_hotkeys_tab()
 
@@ -250,8 +251,52 @@ class SettingsDialog(wx.Dialog):
         self.error_log_open_btn = wx.Button(page, label=_("settings.error_log_open"))
         log_row.Add(self.error_log_cb, 1, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
         log_row.Add(self.error_log_open_btn, 0)
-        vbox.Add(log_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 14)
+        vbox.Add(log_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 10)
 
+        # Proxy settings block
+        px_cfg = self.config.get("proxy", default={}) or {}
+        self.proxy_enable_cb = wx.CheckBox(page, label=_("settings.proxy_enable"))
+        self.proxy_enable_cb.SetValue(bool(px_cfg.get("enabled", False)))
+        vbox.Add(self.proxy_enable_cb, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 8)
+
+        self.proxy_panel = wx.Panel(page)
+        px_box = wx.StaticBox(self.proxy_panel, label=_("settings.proxy_box"))
+        px_box_sizer = wx.StaticBoxSizer(px_box, wx.VERTICAL)
+        px_grid = wx.FlexGridSizer(cols=2, vgap=6, hgap=8)
+        px_grid.AddGrowableCol(1, 1)
+
+        self._proxy_schemes = ["http", "https", "socks5", "socks5h"]
+        px_grid.Add(wx.StaticText(self.proxy_panel, label=_("settings.proxy_scheme")), 0, wx.ALIGN_CENTER_VERTICAL)
+        self.proxy_scheme_choice = wx.Choice(self.proxy_panel, choices=[s.upper() for s in self._proxy_schemes])
+        cur_sch = str(px_cfg.get("scheme") or "http").lower()
+        self.proxy_scheme_choice.SetSelection(self._proxy_schemes.index(cur_sch) if cur_sch in self._proxy_schemes else 0)
+        px_grid.Add(self.proxy_scheme_choice, 0, wx.EXPAND)
+
+        px_grid.Add(wx.StaticText(self.proxy_panel, label=_("settings.proxy_host")), 0, wx.ALIGN_CENTER_VERTICAL)
+        self.proxy_host_txt = wx.TextCtrl(self.proxy_panel, value=str(px_cfg.get("host") or ""))
+        px_grid.Add(self.proxy_host_txt, 0, wx.EXPAND)
+
+        px_grid.Add(wx.StaticText(self.proxy_panel, label=_("settings.proxy_port")), 0, wx.ALIGN_CENTER_VERTICAL)
+        self.proxy_port_txt = wx.TextCtrl(self.proxy_panel, value=str(px_cfg.get("port") or ""))
+        px_grid.Add(self.proxy_port_txt, 0, wx.EXPAND)
+
+        px_grid.Add(wx.StaticText(self.proxy_panel, label=_("settings.proxy_user")), 0, wx.ALIGN_CENTER_VERTICAL)
+        self.proxy_user_txt = wx.TextCtrl(self.proxy_panel, value=str(px_cfg.get("username") or ""))
+        px_grid.Add(self.proxy_user_txt, 0, wx.EXPAND)
+
+        px_grid.Add(wx.StaticText(self.proxy_panel, label=_("settings.proxy_pass")), 0, wx.ALIGN_CENTER_VERTICAL)
+        self.proxy_pass_txt = wx.TextCtrl(self.proxy_panel, value=str(px_cfg.get("password") or ""), style=wx.TE_PASSWORD)
+        px_grid.Add(self.proxy_pass_txt, 0, wx.EXPAND)
+
+        px_box_sizer.Add(px_grid, 0, wx.ALL | wx.EXPAND, 6)
+        self.proxy_test_btn = wx.Button(self.proxy_panel, label=_("settings.proxy_test_btn"))
+        px_box_sizer.Add(self.proxy_test_btn, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 6)
+        self.proxy_panel.SetSizer(px_box_sizer)
+        vbox.Add(self.proxy_panel, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 12)
+        self._sync_proxy_visibility(layout=False)
+
+        self.proxy_enable_cb.Bind(wx.EVT_CHECKBOX, lambda _e: self._sync_proxy_visibility(layout=True))
+        self.proxy_test_btn.Bind(wx.EVT_BUTTON, self._on_test_proxy)
         self.notif_startup_cb.Bind(wx.EVT_CHECKBOX, lambda _e: self._sync_notif_visibility(layout=True))
         self.ytm_countries_btn.Bind(wx.EVT_BUTTON, self._on_pick_ytm_countries)
         self.error_log_cb.Bind(wx.EVT_CHECKBOX, self._on_toggle_error_log)
@@ -278,6 +323,54 @@ class SettingsDialog(wx.Dialog):
         self.notif_popup_cb.Show(show)
         if layout and hasattr(self, "_general_page"):
             self._general_page.Layout()
+
+    def _sync_proxy_visibility(self, layout: bool = True) -> None:
+        show = bool(self.proxy_enable_cb.GetValue())
+        self.proxy_panel.Enable(show)
+        self.proxy_panel.Show(show)
+        if layout and hasattr(self, "_general_page"):
+            self._general_page.Layout()
+
+    def _on_test_proxy(self, _event: wx.CommandEvent) -> None:
+        draft = {
+            "proxy": {
+                "enabled": True,
+                "scheme": self._proxy_schemes[max(0, self.proxy_scheme_choice.GetSelection())],
+                "host": self.proxy_host_txt.GetValue().strip(),
+                "port": self.proxy_port_txt.GetValue().strip(),
+                "username": self.proxy_user_txt.GetValue().strip(),
+                "password": self.proxy_pass_txt.GetValue(),
+            }
+        }
+        px_url = build_proxy_url(draft)
+        if not px_url:
+            wx.MessageBox(_("settings.proxy_need_host"), _("settings.proxy_box"), wx.OK | wx.ICON_WARNING, self)
+            return
+        self.proxy_test_btn.Enable(False)
+
+        def _worker() -> None:
+            yt = getattr(self.GetParent(), "yt", None)
+            if yt and hasattr(yt, "test_proxy_connection"):
+                ok, info = yt.test_proxy_connection(px_url)
+            else:
+                import requests
+                try:
+                    r = requests.get("https://www.youtube.com/generate_204", proxies={"http": px_url, "https": px_url}, timeout=10)
+                    ok, info = r.status_code in (200, 204), f"HTTP {r.status_code}"
+                except Exception as exc:
+                    ok, info = False, str(exc)
+            wx.CallAfter(self._on_test_proxy_done, ok, info)
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _on_test_proxy_done(self, ok: bool, info: str) -> None:
+        if not self:
+            return
+        self.proxy_test_btn.Enable(True)
+        if ok:
+            wx.MessageBox(_("settings.proxy_test_ok", info=info), _("settings.proxy_box"), wx.OK | wx.ICON_INFORMATION, self)
+        else:
+            wx.MessageBox(_("settings.proxy_test_err", error=info), _("settings.proxy_box"), wx.OK | wx.ICON_ERROR, self)
 
     def _on_toggle_error_log(self, _event: wx.CommandEvent) -> None:
         if self.error_log_cb.GetValue():
@@ -328,6 +421,14 @@ class SettingsDialog(wx.Dialog):
 
         _sync_accessibility_visibility()
         self.speech_cb.Bind(wx.EVT_CHECKBOX, _sync_accessibility_visibility)
+
+        lc_box = wx.StaticBox(page, label=_("settings.live_chat_box"))
+        lc_sizer = wx.StaticBoxSizer(lc_box, wx.VERTICAL)
+        lc_cfg = self.config.get("live_chat", default={}) or {}
+        self.lc_speak_cb = wx.CheckBox(page, label=_("settings.live_chat_speak"))
+        self.lc_speak_cb.SetValue(bool(lc_cfg.get("speak_new", False)))
+        lc_sizer.Add(self.lc_speak_cb, 0, wx.ALL, 6)
+        vbox.Add(lc_sizer, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 14)
 
         page.SetSizer(vbox)
         self.notebook.AddPage(page, _("settings.tab.accessibility"))
@@ -1208,6 +1309,17 @@ class SettingsDialog(wx.Dialog):
         sample_txt = get_sample_text_for_voice(voice, lang_code)
         rate_val = self.tts_rate_spin.GetValue()
         vol_val = self.tts_vol_spin.GetValue()
+        px_draft = {
+            "proxy": {
+                "enabled": bool(self.proxy_enable_cb.GetValue()),
+                "scheme": self._proxy_schemes[max(0, self.proxy_scheme_choice.GetSelection())],
+                "host": self.proxy_host_txt.GetValue().strip(),
+                "port": self.proxy_port_txt.GetValue().strip(),
+                "username": self.proxy_user_txt.GetValue().strip(),
+                "password": self.proxy_pass_txt.GetValue(),
+            }
+        }
+        px_url = build_proxy_url(px_draft)
         self.tts_test_btn.Disable()
         speaker.say(_("settings.tts_testing_voice", voice=voice.name), category="actions")
 
@@ -1221,6 +1333,7 @@ class SettingsDialog(wx.Dialog):
                     stem="preview",
                     rate_pct=rate_val,
                     target_lang=lang_code,
+                    proxy_url=px_url,
                 )
                 play_audio_clip_blocking(p, volume=vol_val)
             except Exception as exc:
@@ -1239,6 +1352,45 @@ class SettingsDialog(wx.Dialog):
                 wx.CallAfter(lambda: self and self.tts_test_btn.Enable())
 
         threading.Thread(target=_worker, daemon=True).start()
+
+    # ------------------------------------------------------------------
+    # Tab: SponsorBlock (all disabled by default)
+    # ------------------------------------------------------------------
+
+    def _build_sponsorblock_tab(self) -> None:
+        page = wx.Panel(self.notebook)
+        vbox = wx.BoxSizer(wx.VERTICAL)
+        sb_cfg = self.config.get("sponsorblock", default={}) or {}
+
+        hint = wx.StaticText(page, label=_("settings.sb_hint"))
+        hint.Wrap(680)
+        vbox.Add(hint, 0, wx.ALL, 12)
+
+        self.sb_enable_cb = wx.CheckBox(page, label=_("settings.sb_enable_playback"))
+        self.sb_enable_cb.SetValue(bool(sb_cfg.get("enabled", False)))
+        vbox.Add(self.sb_enable_cb, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
+
+        self.sb_download_cb = wx.CheckBox(page, label=_("settings.sb_enable_download"))
+        self.sb_download_cb.SetValue(bool(sb_cfg.get("remove_on_download", False)))
+        vbox.Add(self.sb_download_cb, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
+
+        self.sb_announce_cb = wx.CheckBox(page, label=_("settings.sb_announce_skip"))
+        self.sb_announce_cb.SetValue(bool(sb_cfg.get("announce_skip", False)))
+        vbox.Add(self.sb_announce_cb, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 12)
+
+        cats_box = wx.StaticBox(page, label=_("settings.sb_categories_box"))
+        cats_sizer = wx.StaticBoxSizer(cats_box, wx.VERTICAL)
+        raw_cats = sb_cfg.get("categories") or {}
+        self.sb_cat_cbs: dict[str, wx.CheckBox] = {}
+        for cat_key in ("sponsor", "selfpromo", "intro", "outro", "interaction", "music_offtopic"):
+            cb = wx.CheckBox(page, label=_(f"settings.sb_cat.{cat_key}"))
+            cb.SetValue(bool(raw_cats.get(cat_key, False)))
+            self.sb_cat_cbs[cat_key] = cb
+            cats_sizer.Add(cb, 0, wx.ALL, 6)
+        vbox.Add(cats_sizer, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 12)
+
+        page.SetSizer(vbox)
+        self.notebook.AddPage(page, _("settings.tab.sponsorblock"))
 
     # ------------------------------------------------------------------
     # Tab 5: Hotkeys
@@ -1452,6 +1604,23 @@ class SettingsDialog(wx.Dialog):
         log_cfg = self.config.data.setdefault("logging", {})
         log_cfg["error_log_enabled"] = self.error_log_cb.GetValue()
 
+        px = self.config.data.setdefault("proxy", {})
+        px["enabled"] = bool(self.proxy_enable_cb.GetValue())
+        px["scheme"] = self._proxy_schemes[max(0, self.proxy_scheme_choice.GetSelection())]
+        px["host"] = self.proxy_host_txt.GetValue().strip()
+        px["port"] = self.proxy_port_txt.GetValue().strip()
+        px["username"] = self.proxy_user_txt.GetValue().strip()
+        px["password"] = self.proxy_pass_txt.GetValue()
+
+        lc = self.config.data.setdefault("live_chat", {})
+        lc["speak_new"] = bool(self.lc_speak_cb.GetValue())
+
+        sb = self.config.data.setdefault("sponsorblock", {})
+        sb["enabled"] = bool(self.sb_enable_cb.GetValue())
+        sb["remove_on_download"] = bool(self.sb_download_cb.GetValue())
+        sb["announce_skip"] = bool(self.sb_announce_cb.GetValue())
+        sb["categories"] = {k: bool(cb.GetValue()) for k, cb in self.sb_cat_cbs.items()}
+
         dl = self.config.data.setdefault("download", {})
         chosen_folder = self.dl_folder_txt.GetValue().strip()
         default_resolved = str(resolve_download_folder("downloads").resolve())
@@ -1540,4 +1709,5 @@ class SettingsDialog(wx.Dialog):
         self.config.data["global_hotkeys_enabled"] = self.global_hk_cb.GetValue()
         self.config.data["global_hotkeys"] = copy.deepcopy(self._global_hotkeys_draft)
         self.config.save()
+        apply_proxy_environment(self.config)
         self.EndModal(wx.ID_OK)

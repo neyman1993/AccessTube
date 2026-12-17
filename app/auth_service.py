@@ -999,6 +999,39 @@ class AuthAndSubscriptionsService:
             return
         raise RuntimeError("Google sign-in via browser is required to rate comments.")
 
+    def edit_comment(self, update_params: str, new_text: str) -> None:
+        it = self._get_innertube()
+        if it and it.is_valid():
+            it.edit_comment(update_params, new_text)
+            return
+        raise RuntimeError("Google sign-in via browser is required to edit comments.")
+
+    def delete_comment(self, delete_action: str) -> None:
+        it = self._get_innertube()
+        if it and it.is_valid():
+            it.perform_comment_action(delete_action)
+            return
+        raise RuntimeError("Google sign-in via browser is required to delete comments.")
+
+    def send_live_chat_message(self, send_params: str, message_text: str) -> None:
+        it = self._get_innertube()
+        if it and it.is_valid():
+            it.send_live_chat_message(send_params, message_text)
+            return
+        raise RuntimeError("Google sign-in via browser is required to send live chat messages.")
+
+    def fetch_notifications(self, limit: int = 50) -> list[VideoItem]:
+        it = self._get_innertube()
+        if it and it.is_valid():
+            return it.fetch_notifications(limit=limit)
+        return []
+
+    def set_channel_notification_preference(self, channel_id: str, mode: str) -> bool:
+        it = self._get_innertube()
+        if it and it.is_valid():
+            return it.set_channel_notification_preference(channel_id, mode)
+        raise RuntimeError("Google sign-in via browser is required to change notification preferences.")
+
     def fetch_google_home_paged(self, start: int = 1, limit: int = 50) -> tuple[list[VideoItem], bool]:
         it = self._get_innertube()
         if it and it.is_valid():

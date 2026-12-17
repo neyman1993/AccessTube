@@ -31,21 +31,109 @@ from app.youtube_service import (
 
 localize_comment_time = localize_relative_time
 
+_TS_RE = re.compile(r"(?<![:\d])((?:\d{1,2}:)?\d{1,2}:\d{2})(?![:\d])")
+
+
+def extract_timestamps_from_text(text: str) -> list[tuple[str, float]]:
+    """Extract unique ordered timestamps like ('12:34', 754.0) or ('1:05:20', 3920.0) from text."""
+    seen: set[int] = set()
+    found: list[tuple[str, float]] = []
+    for m in _TS_RE.finditer(text or ""):
+        raw = m.group(1)
+        parts = [int(p) for p in raw.split(":")]
+        if len(parts) == 2:
+            mm, ss = parts
+            if ss >= 60:
+                continue
+            sec = mm * 60 + ss
+        elif len(parts) == 3:
+            hh, mm, ss = parts
+            if mm >= 60 or ss >= 60:
+                continue
+            sec = hh * 3600 + mm * 60 + ss
+        else:
+            continue
+        if sec not in seen:
+            seen.add(sec)
+            found.append((raw, float(sec)))
+    return found
+
+
+class _TimestampJumpBar(wx.Panel):
+    """Reusable accessible selector + button to jump to timestamps inside descriptions/comments."""
+
+    def __init__(
+        self,
+        parent: wx.Window,
+        target_url: str,
+        on_seek: Callable[[str, float], None] | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self._url = target_url
+        self._on_seek = on_seek
+        self._entries: list[tuple[str, float]] = []
+
+        sizer = wx.BoxSizer(wx.HORIZONTAL)
+        self._lbl = wx.StaticText(self, label=_("details.timestamps_label"))
+        self.choice = wx.Choice(self, choices=[])
+        self.choice.SetName(_("details.timestamps_label"))
+        self.go_btn = wx.Button(self, label=_("details.jump_timestamp_btn"))
+        sizer.Add(self._lbl, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 6)
+        sizer.Add(self.choice, 1, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 6)
+        sizer.Add(self.go_btn, 0)
+        self.SetSizer(sizer)
+        self.Hide()
+        self.Disable()
+        self.go_btn.Bind(wx.EVT_BUTTON, self._on_go)
+
+    def AcceptsFocusFromKeyboard(self) -> bool:
+        return bool(self.IsShown() and self.IsEnabled())
+
+    def set_text(self, text: str) -> None:
+        self._entries = extract_timestamps_from_text(text) if self._on_seek else []
+        if not self._entries:
+            self.choice.Set([])
+            self.Disable()
+            self.Hide()
+        else:
+            self.choice.Set([label for label, _sec in self._entries])
+            self.choice.SetSelection(0)
+            self.Enable(True)
+            self.Show(True)
+        if self.GetParent():
+            self.GetParent().Layout()
+
+    def _on_go(self, _evt: wx.CommandEvent) -> None:
+        if not self._on_seek:
+            return
+        idx = self.choice.GetSelection()
+        if 0 <= idx < len(self._entries):
+            _lbl, sec = self._entries[idx]
+            self._on_seek(self._url, sec)
+
 
 class DescriptionDialog(wx.Dialog):
     """Accessible dialog displaying full video metadata & description."""
 
-    def __init__(self, parent: wx.Window, yt: YouTubeService, url: str, title: str) -> None:
+    def __init__(
+        self,
+        parent: wx.Window,
+        yt: YouTubeService,
+        url: str,
+        title: str,
+        on_seek: Callable[[str, float], None] | None = None,
+    ) -> None:
         super().__init__(
             parent,
             title=_("details.desc_title", title=title),
-            size=(660, 480),
+            size=(660, 500),
             style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER,
         )
         self.yt = yt
         self.url = url
 
         panel = wx.Panel(self)
+        self._panel = panel
         vbox = wx.BoxSizer(wx.VERTICAL)
 
         self.text_ctrl = wx.TextCtrl(
@@ -55,6 +143,9 @@ class DescriptionDialog(wx.Dialog):
         )
         self.text_ctrl.SetName(_("details.desc_title", title=title))
         vbox.Add(self.text_ctrl, 1, wx.ALL | wx.EXPAND, 10)
+
+        self.ts_bar = _TimestampJumpBar(panel, url, on_seek=on_seek)
+        vbox.Add(self.ts_bar, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 10)
 
         btn_row = wx.BoxSizer(wx.HORIZONTAL)
         copy_btn = wx.Button(panel, label=_("details.copy_all"))
@@ -110,6 +201,7 @@ class DescriptionDialog(wx.Dialog):
             return
         self.text_ctrl.SetValue(body)
         self.text_ctrl.SetInsertionPoint(0)
+        self.ts_bar.set_text(body)
         speaker.say(_("details.desc_title", title=""))
 
     def _on_copy(self, _event: wx.CommandEvent) -> None:
@@ -128,11 +220,13 @@ class RepliesDialog(wx.Dialog):
         author: str,
         auth=None,
         parent_comment: CommentItem | None = None,
+        video_url: str = "",
+        on_seek: Callable[[str, float], None] | None = None,
     ) -> None:
         super().__init__(
             parent,
             title=_("details.replies_title", author=author),
-            size=(660, 450),
+            size=(680, 480),
             style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER,
         )
         self.yt = yt
@@ -156,19 +250,28 @@ class RepliesDialog(wx.Dialog):
         self.detail_txt = wx.TextCtrl(panel, value="", size=(-1, 100), style=wx.TE_MULTILINE | wx.TE_READONLY | wx.TE_RICH2)
         vbox.Add(self.detail_txt, 0, wx.ALL | wx.EXPAND, 10)
 
+        self.ts_bar = _TimestampJumpBar(panel, video_url, on_seek=on_seek)
+        vbox.Add(self.ts_bar, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 10)
+
         signed_in = bool(auth and auth.is_google_signed_in())
         btn_row = wx.BoxSizer(wx.HORIZONTAL)
         self.reply_btn = wx.Button(panel, label=_("details.reply_comment"))
         self.like_btn = wx.Button(panel, label=_("details.like_comment"))
-        self.reply_btn.Show(signed_in)
-        self.like_btn.Show(signed_in)
+        self.edit_btn = wx.Button(panel, label=_("details.edit_comment"))
+        self.delete_btn = wx.Button(panel, label=_("details.delete_comment"))
+        for b in (self.reply_btn, self.like_btn, self.edit_btn, self.delete_btn):
+            b.Show(signed_in)
         self.reply_btn.Enable(bool(signed_in and parent_comment and parent_comment.reply_params))
         self.like_btn.Enable(False)
+        self.edit_btn.Enable(False)
+        self.delete_btn.Enable(False)
         copy_btn = wx.Button(panel, label=_("details.copy_all"))
         close_btn = wx.Button(panel, wx.ID_CLOSE, label=_("details.close"))
-        btn_row.Add(self.reply_btn, 0, wx.RIGHT, 8)
-        btn_row.Add(self.like_btn, 0, wx.RIGHT, 8)
-        btn_row.Add(copy_btn, 0, wx.RIGHT, 8)
+        btn_row.Add(self.reply_btn, 0, wx.RIGHT, 6)
+        btn_row.Add(self.like_btn, 0, wx.RIGHT, 6)
+        btn_row.Add(self.edit_btn, 0, wx.RIGHT, 6)
+        btn_row.Add(self.delete_btn, 0, wx.RIGHT, 6)
+        btn_row.Add(copy_btn, 0, wx.RIGHT, 6)
         btn_row.AddStretchSpacer(1)
         btn_row.Add(close_btn, 0)
         vbox.Add(btn_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 10)
@@ -181,6 +284,8 @@ class RepliesDialog(wx.Dialog):
         self.list_ctrl.Bind(wx.EVT_LIST_ITEM_SELECTED, self._on_sel)
         self.reply_btn.Bind(wx.EVT_BUTTON, self._on_reply)
         self.like_btn.Bind(wx.EVT_BUTTON, self._on_like)
+        self.edit_btn.Bind(wx.EVT_BUTTON, self._on_edit)
+        self.delete_btn.Bind(wx.EVT_BUTTON, self._on_delete)
         copy_btn.Bind(wx.EVT_BUTTON, self._on_copy)
         close_btn.Bind(wx.EVT_BUTTON, lambda _e: self.EndModal(wx.ID_CLOSE))
         self.list_ctrl.SetFocus()
@@ -219,12 +324,15 @@ class RepliesDialog(wx.Dialog):
             c = self.replies[idx]
             header = _("details.comment_header", author=c.author, likes=c.likes, time=localize_comment_time(c.time_text))
             self.detail_txt.SetValue(f"{header}\r\n\r\n{c.text}")
+            self.ts_bar.set_text(c.text)
             if self.auth and self.auth.is_google_signed_in():
                 can_like = bool(c.like_action or c.unlike_action)
                 self.like_btn.Enable(can_like)
                 self.like_btn.SetLabel(_("details.unlike_comment") if c.is_liked else _("details.like_comment"))
                 rp = c.reply_params or (self.parent_comment.reply_params if self.parent_comment else "")
                 self.reply_btn.Enable(bool(rp))
+                self.edit_btn.Enable(bool(c.edit_params))
+                self.delete_btn.Enable(bool(c.delete_action))
 
     def _on_sel(self, e: wx.ListEvent) -> None:
         self._show(e.GetIndex())
@@ -307,6 +415,82 @@ class RepliesDialog(wx.Dialog):
             self._show(idx)
             speaker.say(_("details.comment_liked" if target_liked else "details.comment_unliked"), category="actions")
 
+    def _on_edit(self, _e: wx.CommandEvent) -> None:
+        idx = self.list_ctrl.GetFirstSelected()
+        if not (0 <= idx < len(self.replies)) or not self.auth or not self.auth.is_google_signed_in():
+            return
+        c = self.replies[idx]
+        if not c.edit_params:
+            return
+        with wx.TextEntryDialog(self, _("details.edit_comment_prompt"), _("details.edit_comment"), value=c.text) as dlg:
+            if dlg.ShowModal() != wx.ID_OK:
+                return
+            new_txt = dlg.GetValue().strip()
+            if not new_txt or new_txt == c.text.strip():
+                return
+        self.edit_btn.Enable(False)
+
+        def _worker() -> None:
+            try:
+                self.auth.edit_comment(c.edit_params, new_txt)
+                wx.CallAfter(self._on_edit_done, idx, new_txt, None)
+            except Exception as exc:
+                wx.CallAfter(self._on_edit_done, idx, new_txt, str(exc))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _on_edit_done(self, idx: int, new_txt: str, err: str | None) -> None:
+        if not self:
+            return
+        if err:
+            self._show(idx)
+            wx.MessageBox(_("main.status.error", error=err), _("details.edit_comment"), wx.OK | wx.ICON_ERROR, self)
+            return
+        if 0 <= idx < len(self.replies):
+            self.replies[idx].text = new_txt
+            self.list_ctrl.SetItem(idx, 1, " ".join(new_txt.split())[:120])
+            self._show(idx)
+            speaker.say(_("details.comment_edited"), category="actions")
+
+    def _on_delete(self, _e: wx.CommandEvent) -> None:
+        idx = self.list_ctrl.GetFirstSelected()
+        if not (0 <= idx < len(self.replies)) or not self.auth or not self.auth.is_google_signed_in():
+            return
+        c = self.replies[idx]
+        if not c.delete_action:
+            return
+        ans = wx.MessageBox(_("details.delete_comment_confirm"), _("details.delete_comment"), wx.YES_NO | wx.ICON_WARNING, self)
+        if ans != wx.YES:
+            return
+        self.delete_btn.Enable(False)
+
+        def _worker() -> None:
+            try:
+                self.auth.delete_comment(c.delete_action)
+                wx.CallAfter(self._on_delete_done, idx, None)
+            except Exception as exc:
+                wx.CallAfter(self._on_delete_done, idx, str(exc))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _on_delete_done(self, idx: int, err: str | None) -> None:
+        if not self:
+            return
+        if err:
+            self._show(idx)
+            wx.MessageBox(_("main.status.error", error=err), _("details.delete_comment"), wx.OK | wx.ICON_ERROR, self)
+            return
+        if 0 <= idx < len(self.replies):
+            self.replies.pop(idx)
+            self.list_ctrl.DeleteItem(idx)
+            self.detail_txt.SetValue("")
+            self.ts_bar.set_text("")
+            if self.replies:
+                nxt = min(idx, len(self.replies) - 1)
+                self.list_ctrl.Select(nxt)
+                self._show(nxt)
+            speaker.say(_("details.comment_deleted"), category="actions")
+
     def _on_copy(self, _e: wx.CommandEvent) -> None:
         lines = [
             f"{_('details.comment_header', author=c.author, likes=c.likes, time=localize_comment_time(c.time_text))}\r\n{c.text}\r\n"
@@ -319,16 +503,25 @@ class RepliesDialog(wx.Dialog):
 class CommentsDialog(wx.Dialog):
     """Accessible dialog displaying video comments with sorting, replies, likes, posting, & Load More."""
 
-    def __init__(self, parent: wx.Window, yt: YouTubeService, url: str, title: str, auth=None) -> None:
+    def __init__(
+        self,
+        parent: wx.Window,
+        yt: YouTubeService,
+        url: str,
+        title: str,
+        auth=None,
+        on_seek: Callable[[str, float], None] | None = None,
+    ) -> None:
         super().__init__(
             parent,
             title=_("details.comments_title", title=title),
-            size=(760, 580),
+            size=(820, 620),
             style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER,
         )
         self.yt = yt
         self.url = url
         self.auth = auth
+        self.on_seek = on_seek
         self.comments: list[CommentItem] = []
         self._sort_mode: str = "top"
         self._load_seq: int = 0
@@ -365,6 +558,9 @@ class CommentsDialog(wx.Dialog):
         )
         vbox.Add(self.detail_txt, 0, wx.ALL | wx.EXPAND, 10)
 
+        self.ts_bar = _TimestampJumpBar(panel, url, on_seek=on_seek)
+        vbox.Add(self.ts_bar, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 10)
+
         signed_in = bool(auth and auth.is_google_signed_in())
         btn_row = wx.BoxSizer(wx.HORIZONTAL)
         self.replies_btn = wx.Button(panel, label=_("details.view_replies"))
@@ -378,16 +574,24 @@ class CommentsDialog(wx.Dialog):
         self.dislike_comment_btn = wx.Button(panel, label=_("details.dislike_comment"))
         self.dislike_comment_btn.Show(signed_in)
         self.dislike_comment_btn.Enable(False)
+        self.edit_comment_btn = wx.Button(panel, label=_("details.edit_comment"))
+        self.edit_comment_btn.Show(signed_in)
+        self.edit_comment_btn.Enable(False)
+        self.delete_comment_btn = wx.Button(panel, label=_("details.delete_comment"))
+        self.delete_comment_btn.Show(signed_in)
+        self.delete_comment_btn.Enable(False)
         self.add_comment_btn = wx.Button(panel, label=_("details.add_comment"))
         self.add_comment_btn.Show(signed_in)
         copy_btn = wx.Button(panel, label=_("details.copy_all"))
         close_btn = wx.Button(panel, wx.ID_CLOSE, label=_("details.close"))
-        btn_row.Add(self.replies_btn, 0, wx.RIGHT, 6)
-        btn_row.Add(self.reply_comment_btn, 0, wx.RIGHT, 6)
-        btn_row.Add(self.like_comment_btn, 0, wx.RIGHT, 6)
-        btn_row.Add(self.dislike_comment_btn, 0, wx.RIGHT, 6)
-        btn_row.Add(self.add_comment_btn, 0, wx.RIGHT, 6)
-        btn_row.Add(copy_btn, 0, wx.RIGHT, 6)
+        btn_row.Add(self.replies_btn, 0, wx.RIGHT, 5)
+        btn_row.Add(self.reply_comment_btn, 0, wx.RIGHT, 5)
+        btn_row.Add(self.like_comment_btn, 0, wx.RIGHT, 5)
+        btn_row.Add(self.dislike_comment_btn, 0, wx.RIGHT, 5)
+        btn_row.Add(self.edit_comment_btn, 0, wx.RIGHT, 5)
+        btn_row.Add(self.delete_comment_btn, 0, wx.RIGHT, 5)
+        btn_row.Add(self.add_comment_btn, 0, wx.RIGHT, 5)
+        btn_row.Add(copy_btn, 0, wx.RIGHT, 5)
         btn_row.AddStretchSpacer(1)
         btn_row.Add(close_btn, 0)
         vbox.Add(btn_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 10)
@@ -408,6 +612,8 @@ class CommentsDialog(wx.Dialog):
         self.reply_comment_btn.Bind(wx.EVT_BUTTON, self._on_reply_comment)
         self.like_comment_btn.Bind(wx.EVT_BUTTON, lambda _e: self._on_rate_comment(is_like=True))
         self.dislike_comment_btn.Bind(wx.EVT_BUTTON, lambda _e: self._on_rate_comment(is_like=False))
+        self.edit_comment_btn.Bind(wx.EVT_BUTTON, self._on_edit_comment)
+        self.delete_comment_btn.Bind(wx.EVT_BUTTON, self._on_delete_comment)
         self.add_comment_btn.Bind(wx.EVT_BUTTON, self._on_add_comment)
         copy_btn.Bind(wx.EVT_BUTTON, self._on_copy)
         close_btn.Bind(wx.EVT_BUTTON, lambda _e: self.EndModal(wx.ID_CLOSE))
@@ -569,6 +775,7 @@ class CommentsDialog(wx.Dialog):
             c = self.comments[idx]
             header = _("details.comment_header", author=c.author, likes=c.likes, time=localize_comment_time(c.time_text))
             self.detail_txt.SetValue(f"{header}\r\n\r\n{c.text}")
+            self.ts_bar.set_text(c.text)
             has_rep = bool(c.reply_token)
             self.replies_btn.Enable(has_rep)
             lbl = _("details.view_replies", count=c.reply_count) if c.reply_count else _("details.view_replies", count=0).replace("(0)", "").strip()
@@ -579,12 +786,23 @@ class CommentsDialog(wx.Dialog):
                 self.like_comment_btn.SetLabel(_("details.unlike_comment") if c.is_liked else _("details.like_comment"))
                 self.dislike_comment_btn.Enable(bool(c.dislike_action or c.undislike_action))
                 self.dislike_comment_btn.SetLabel(_("details.undislike_comment") if c.is_disliked else _("details.dislike_comment"))
+                self.edit_comment_btn.Enable(bool(c.edit_params))
+                self.delete_comment_btn.Enable(bool(c.delete_action))
 
     def _on_view_replies(self, _event: wx.CommandEvent) -> None:
         idx = self.list_ctrl.GetFirstSelected()
         if 0 <= idx < len(self.comments) and self.comments[idx].reply_token:
             c = self.comments[idx]
-            with RepliesDialog(self, self.yt, c.reply_token, c.author, auth=self.auth, parent_comment=c) as dlg:
+            with RepliesDialog(
+                self,
+                self.yt,
+                c.reply_token,
+                c.author,
+                auth=self.auth,
+                parent_comment=c,
+                video_url=self.url,
+                on_seek=self.on_seek,
+            ) as dlg:
                 dlg.ShowModal()
 
     def _on_reply_comment(self, _event: wx.CommandEvent) -> None:
@@ -706,6 +924,82 @@ class CommentsDialog(wx.Dialog):
         self.list_ctrl.Focus(0)
         self._show_comment(0)
         speaker.say(_("details.comment_posted"), category="actions")
+
+    def _on_edit_comment(self, _event: wx.CommandEvent) -> None:
+        idx = self.list_ctrl.GetFirstSelected()
+        if not (0 <= idx < len(self.comments)) or not self.auth or not self.auth.is_google_signed_in():
+            return
+        c = self.comments[idx]
+        if not c.edit_params:
+            return
+        with wx.TextEntryDialog(self, _("details.edit_comment_prompt"), _("details.edit_comment"), value=c.text) as dlg:
+            if dlg.ShowModal() != wx.ID_OK:
+                return
+            new_txt = dlg.GetValue().strip()
+            if not new_txt or new_txt == c.text.strip():
+                return
+        self.edit_comment_btn.Enable(False)
+
+        def _worker() -> None:
+            try:
+                self.auth.edit_comment(c.edit_params, new_txt)
+                wx.CallAfter(self._on_edit_comment_done, idx, new_txt, None)
+            except Exception as exc:
+                wx.CallAfter(self._on_edit_comment_done, idx, new_txt, str(exc))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _on_edit_comment_done(self, idx: int, new_txt: str, err: str | None) -> None:
+        if not self:
+            return
+        if err:
+            self._show_comment(idx)
+            wx.MessageBox(_("main.status.error", error=err), _("details.edit_comment"), wx.OK | wx.ICON_ERROR, self)
+            return
+        if 0 <= idx < len(self.comments):
+            self.comments[idx].text = new_txt
+            self.list_ctrl.SetItem(idx, 1, " ".join(new_txt.split())[:120])
+            self._show_comment(idx)
+            speaker.say(_("details.comment_edited"), category="actions")
+
+    def _on_delete_comment(self, _event: wx.CommandEvent) -> None:
+        idx = self.list_ctrl.GetFirstSelected()
+        if not (0 <= idx < len(self.comments)) or not self.auth or not self.auth.is_google_signed_in():
+            return
+        c = self.comments[idx]
+        if not c.delete_action:
+            return
+        ans = wx.MessageBox(_("details.delete_comment_confirm"), _("details.delete_comment"), wx.YES_NO | wx.ICON_WARNING, self)
+        if ans != wx.YES:
+            return
+        self.delete_comment_btn.Enable(False)
+
+        def _worker() -> None:
+            try:
+                self.auth.delete_comment(c.delete_action)
+                wx.CallAfter(self._on_delete_comment_done, idx, None)
+            except Exception as exc:
+                wx.CallAfter(self._on_delete_comment_done, idx, str(exc))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _on_delete_comment_done(self, idx: int, err: str | None) -> None:
+        if not self:
+            return
+        if err:
+            self._show_comment(idx)
+            wx.MessageBox(_("main.status.error", error=err), _("details.delete_comment"), wx.OK | wx.ICON_ERROR, self)
+            return
+        if 0 <= idx < len(self.comments):
+            self.comments.pop(idx)
+            self.list_ctrl.DeleteItem(idx)
+            self.detail_txt.SetValue("")
+            self.ts_bar.set_text("")
+            if self.comments:
+                nxt = min(idx, len(self.comments) - 1)
+                self.list_ctrl.Select(nxt)
+                self._show_comment(nxt)
+            speaker.say(_("details.comment_deleted"), category="actions")
 
     def _on_select(self, event: wx.ListEvent) -> None:
         self._show_comment(event.GetIndex())
@@ -3186,3 +3480,445 @@ class TtsDubStatusDialog(wx.Dialog):
             self._last_log_val = log_txt
             self.log_ctrl.SetValue(log_txt)
         self.stop_btn.SetLabel(_("tts_dlg.stop_btn") if snap["active"] else _("tts_dlg.start_btn"))
+
+
+class CommunityPostDialog(wx.Dialog):
+    """Accessible dialog displaying a YouTube channel Community post, poll options, and attached video."""
+
+    def __init__(
+        self,
+        parent: wx.Window,
+        post_data: dict[str, Any],
+        on_open_video: Callable[[str, str], None] | None = None,
+    ) -> None:
+        author = str(post_data.get("author") or "Channel")
+        super().__init__(
+            parent,
+            title=_("community.post_title", author=author),
+            size=(680, 480),
+            style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER,
+        )
+        self._post = dict(post_data)
+        self._on_open_video = on_open_video
+
+        panel = wx.Panel(self)
+        vbox = wx.BoxSizer(wx.VERTICAL)
+
+        lines: list[str] = [author]
+        meta_parts = [p for p in (str(post_data.get("published") or ""), f"👍 {post_data.get('votes') or ''}".strip()) if p and p != "👍"]
+        if meta_parts:
+            lines.append(" | ".join(meta_parts))
+        if post_data.get("url"):
+            lines.append(f"URL: {post_data['url']}")
+        lines.append("")
+        lines.append(str(post_data.get("text") or "-"))
+
+        polls = post_data.get("poll_choices") or []
+        if polls:
+            lines.append("")
+            lines.append(_("community.poll_header"))
+            for p in polls:
+                pct = f" ({p['percent']})" if p.get("percent") else ""
+                lines.append(f"• {p.get('text', '')}{pct}")
+
+        att_vid = str(post_data.get("attached_video_id") or "")
+        att_title = str(post_data.get("attached_video_title") or att_vid)
+        if att_vid:
+            lines.append("")
+            lines.append(_("community.attached_video", title=att_title))
+
+        body = "\r\n".join(lines)
+        self.text_ctrl = wx.TextCtrl(
+            panel,
+            value=body,
+            style=wx.TE_MULTILINE | wx.TE_READONLY | wx.TE_RICH2,
+        )
+        self.text_ctrl.SetName(_("community.post_title", author=author))
+        vbox.Add(self.text_ctrl, 1, wx.ALL | wx.EXPAND, 10)
+
+        btn_row = wx.BoxSizer(wx.HORIZONTAL)
+        open_vid_btn = wx.Button(panel, label=_("community.open_video_btn"))
+        open_vid_btn.Show(bool(att_vid and on_open_video))
+        open_vid_btn.Enable(bool(att_vid and on_open_video))
+        open_web_btn = wx.Button(panel, label=_("ctx.open_browser"))
+        copy_btn = wx.Button(panel, label=_("details.copy_all"))
+        close_btn = wx.Button(panel, wx.ID_CLOSE, label=_("details.close"))
+        btn_row.Add(open_vid_btn, 0, wx.RIGHT, 8)
+        btn_row.Add(open_web_btn, 0, wx.RIGHT, 8)
+        btn_row.Add(copy_btn, 0, wx.RIGHT, 8)
+        btn_row.AddStretchSpacer(1)
+        btn_row.Add(close_btn, 0)
+        vbox.Add(btn_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 10)
+
+        panel.SetSizer(vbox)
+        apply_theme(self)
+        self.CentreOnParent()
+        self.SetEscapeId(wx.ID_CLOSE)
+
+        open_vid_btn.Bind(wx.EVT_BUTTON, self._on_open_attached)
+        open_web_btn.Bind(wx.EVT_BUTTON, lambda _e: webbrowser.open(str(self._post.get("url") or "https://www.youtube.com/")))
+        copy_btn.Bind(wx.EVT_BUTTON, lambda _e: speaker.say(_("msg.copied")) if copy_text_to_clipboard(self.text_ctrl.GetValue()) else None)
+        close_btn.Bind(wx.EVT_BUTTON, lambda _e: self.EndModal(wx.ID_CLOSE))
+        self.text_ctrl.SetFocus()
+
+    def _on_open_attached(self, _evt: wx.CommandEvent) -> None:
+        vid = str(self._post.get("attached_video_id") or "")
+        title = str(self._post.get("attached_video_title") or vid)
+        if vid and self._on_open_video:
+            self.EndModal(wx.ID_OK)
+            self._on_open_video(vid, title)
+
+
+class LiveChatDialog(wx.Dialog):
+    """Accessible non-modal window for reading and sending YouTube Live Chat messages."""
+
+    def __init__(
+        self,
+        parent: wx.Window,
+        yt: YouTubeService,
+        config: ConfigManager,
+        auth=None,
+        player=None,
+    ) -> None:
+        super().__init__(
+            parent,
+            title=_("live_chat.title", title="-"),
+            size=(780, 560),
+            style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER | wx.MINIMIZE_BOX,
+        )
+        self.yt = yt
+        self.config = config
+        self.auth = auth
+        self.player = player
+
+        self._lock = threading.Lock()
+        self._stop_event = threading.Event()
+        self._session_id = 0
+        self._paused = False
+        self._is_replay = False
+        self._video_url = ""
+        self._video_title = ""
+        self._continuation = ""
+        self._send_params = ""
+        self._view_modes: list[tuple[str, str]] = []
+        self._messages: list[dict[str, str]] = []
+        self._seen_ids: set[str] = set()
+        self._initial_batch_done = False
+
+        panel = wx.Panel(self)
+        vbox = wx.BoxSizer(wx.VERTICAL)
+
+        top_row = wx.BoxSizer(wx.HORIZONTAL)
+        self.status_lbl = wx.StaticText(panel, label=_("live_chat.status_idle"))
+        top_row.Add(self.status_lbl, 1, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
+        top_row.Add(wx.StaticText(panel, label=_("settings.live_chat_mode")), 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 6)
+        self.mode_choice = wx.Choice(panel, choices=[_("live_chat.mode_top"), _("live_chat.mode_all")])
+        cur_mode = str(self.config.get("live_chat", "mode", default="top") or "top").lower()
+        self.mode_choice.SetSelection(1 if cur_mode == "all" else 0)
+        top_row.Add(self.mode_choice, 0, wx.RIGHT, 8)
+        self.pause_btn = wx.Button(panel, label=_("live_chat.pause_btn"))
+        top_row.Add(self.pause_btn, 0)
+        vbox.Add(top_row, 0, wx.ALL | wx.EXPAND, 10)
+
+        self.speak_cb = wx.CheckBox(panel, label=_("settings.live_chat_speak"))
+        self.speak_cb.SetValue(bool(self.config.get("live_chat", "speak_new", default=False)))
+        vbox.Add(self.speak_cb, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
+
+        self.chat_list = wx.ListCtrl(panel, style=wx.LC_REPORT | wx.LC_SINGLE_SEL)
+        self.chat_list.InsertColumn(0, _("details.col.time"), width=85)
+        self.chat_list.InsertColumn(1, _("details.col.author"), width=180)
+        self.chat_list.InsertColumn(2, _("live_chat.col_message"), width=460)
+        vbox.Add(self.chat_list, 1, wx.LEFT | wx.RIGHT | wx.EXPAND, 10)
+
+        self.detail_txt = wx.TextCtrl(
+            panel,
+            value="",
+            size=(-1, 78),
+            style=wx.TE_MULTILINE | wx.TE_READONLY | wx.TE_RICH2,
+        )
+        vbox.Add(self.detail_txt, 0, wx.ALL | wx.EXPAND, 10)
+
+        send_row = wx.BoxSizer(wx.HORIZONTAL)
+        self.send_ctrl = wx.TextCtrl(panel, style=wx.TE_PROCESS_ENTER)
+        self.send_ctrl.SetHint(_("live_chat.send_placeholder"))
+        self.send_btn = wx.Button(panel, label=_("live_chat.send_btn"))
+        send_row.Add(self.send_ctrl, 1, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
+        send_row.Add(self.send_btn, 0)
+        vbox.Add(send_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 10)
+
+        btn_row = wx.BoxSizer(wx.HORIZONTAL)
+        copy_btn = wx.Button(panel, label=_("details.copy_all"))
+        self.hide_bg_btn = wx.Button(panel, label=_("live_chat.hide_bg_btn"))
+        close_btn = wx.Button(panel, wx.ID_CLOSE, label=_("live_chat.close_btn"))
+        btn_row.Add(copy_btn, 0, wx.RIGHT, 8)
+        btn_row.AddStretchSpacer(1)
+        btn_row.Add(self.hide_bg_btn, 0, wx.RIGHT, 8)
+        btn_row.Add(close_btn, 0)
+        vbox.Add(btn_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 10)
+
+        panel.SetSizer(vbox)
+        apply_theme(self)
+        self.CentreOnParent()
+
+        self.mode_choice.Bind(wx.EVT_CHOICE, self._on_mode_changed)
+        self.pause_btn.Bind(wx.EVT_BUTTON, self._on_toggle_pause)
+        self.speak_cb.Bind(wx.EVT_CHECKBOX, self._on_toggle_speak)
+        self.chat_list.Bind(wx.EVT_LIST_ITEM_SELECTED, self._on_select_msg)
+        self.send_ctrl.Bind(wx.EVT_TEXT_ENTER, self._on_send)
+        self.send_btn.Bind(wx.EVT_BUTTON, self._on_send)
+        copy_btn.Bind(wx.EVT_BUTTON, self._on_copy)
+        self.hide_bg_btn.Bind(wx.EVT_BUTTON, lambda _e: self._hide_in_background())
+        close_btn.Bind(wx.EVT_BUTTON, lambda _e: self._close_and_stop())
+        self.Bind(wx.EVT_CHAR_HOOK, lambda e: self._close_and_stop() if e.GetKeyCode() == wx.WXK_ESCAPE else e.Skip())
+        self.Bind(wx.EVT_CLOSE, self._on_close_evt)
+
+        self._sync_send_controls()
+
+    def _hide_in_background(self) -> None:
+        self.Hide()
+
+    def _close_and_stop(self) -> None:
+        self.shutdown()
+        self.status_lbl.SetLabel(_("live_chat.status_idle"))
+        self.Hide()
+
+    def _on_close_evt(self, event: wx.CloseEvent) -> None:
+        if event.CanVeto():
+            event.Veto()
+            self._close_and_stop()
+            return
+        self.shutdown()
+        event.Skip()
+
+    def shutdown(self) -> None:
+        with self._lock:
+            self._session_id += 1
+        self._stop_event.set()
+
+    def sync_from_config(self) -> None:
+        self.speak_cb.SetValue(bool(self.config.get("live_chat", "speak_new", default=False)))
+        cur_mode = str(self.config.get("live_chat", "mode", default="top") or "top").lower()
+        self.mode_choice.SetSelection(1 if cur_mode == "all" else 0)
+
+    def _sync_send_controls(self) -> None:
+        signed_in = bool(self.auth and self.auth.is_google_signed_in())
+        can_send = bool(signed_in and self._send_params and not self._is_replay)
+        self.send_ctrl.Enable(can_send)
+        self.send_btn.Enable(can_send)
+
+    def open_stream(self, video_url: str, title: str) -> None:
+        with self._lock:
+            self._session_id += 1
+            sess = self._session_id
+            self._stop_event.clear()
+            self._paused = False
+            self._video_url = video_url
+            self._video_title = title
+            self._continuation = ""
+            self._send_params = ""
+            self._view_modes = []
+            self._messages.clear()
+            self._seen_ids.clear()
+            self._initial_batch_done = False
+
+        self.SetTitle(_("live_chat.title", title=title))
+        self.status_lbl.SetLabel(_("live_chat.connecting"))
+        self.pause_btn.SetLabel(_("live_chat.pause_btn"))
+        self.chat_list.DeleteAllItems()
+        self.detail_txt.SetValue("")
+        self._sync_send_controls()
+        self.Show()
+        self.Raise()
+        self.chat_list.SetFocus()
+
+        threading.Thread(target=self._worker_loop, args=(sess, video_url), daemon=True).start()
+
+    def _auth_client(self):
+        try:
+            if self.auth and self.auth.is_google_signed_in():
+                return self.auth._get_innertube()
+        except Exception:
+            pass
+        return None
+
+    def _worker_loop(self, sess: int, video_url: str) -> None:
+        ac = self._auth_client()
+        try:
+            res = self.yt.open_live_chat(video_url, auth_client=ac)
+        except Exception as exc:
+            wx.CallAfter(self._on_error, sess, str(exc))
+            return
+
+        if sess != self._session_id or self._stop_event.is_set():
+            return
+        if not res.get("available"):
+            wx.CallAfter(self._on_unavailable, sess)
+            return
+
+        pref_all = (str(self.config.get("live_chat", "mode", default="top") or "top").lower() == "all")
+        vmodes = res.get("view_modes") or []
+        if pref_all and len(vmodes) >= 2:
+            # Index 1 is normally "Live chat" (All messages)
+            try:
+                res2 = self.yt.poll_live_chat(vmodes[1][1], auth_client=ac, is_replay=bool(res.get("is_replay")))
+                res2["available"] = True
+                res2["view_modes"] = vmodes
+                res = res2
+            except Exception:
+                pass
+
+        wx.CallAfter(self._apply_batch, sess, res, True)
+
+        cur_cont = str(res.get("continuation") or "")
+        is_rep = bool(res.get("is_replay"))
+        timeout_ms = int(res.get("timeout_ms") or 3000)
+
+        while cur_cont and sess == self._session_id and not self._stop_event.is_set():
+            wait_sec = max(1.5, min(10.0, timeout_ms / 1000.0))
+            if self._stop_event.wait(wait_sec):
+                break
+            if sess != self._session_id or self._stop_event.is_set():
+                break
+            with self._lock:
+                paused = self._paused
+                override_cont = self._continuation
+            if paused:
+                continue
+            if override_cont and override_cont != cur_cont and len(override_cont) > 20:
+                # Mode switch triggered externally
+                pass
+            try:
+                offset_ms = None
+                if is_rep and self.player:
+                    offset_ms = int(max(0.0, float(self.player.get_position() or 0.0)) * 1000.0)
+                nxt = self.yt.poll_live_chat(cur_cont, auth_client=ac, is_replay=is_rep, player_offset_ms=offset_ms)
+                cur_cont = str(nxt.get("continuation") or "")
+                timeout_ms = int(nxt.get("timeout_ms") or 3000)
+                if nxt.get("is_replay"):
+                    is_rep = True
+                wx.CallAfter(self._apply_batch, sess, nxt, False)
+            except Exception:
+                timeout_ms = 4000
+
+    def _on_unavailable(self, sess: int) -> None:
+        if not self or sess != self._session_id:
+            return
+        self.status_lbl.SetLabel(_("live_chat.unavailable"))
+        speaker.say(_("live_chat.unavailable"), category="search")
+
+    def _on_error(self, sess: int, err: str) -> None:
+        if not self or sess != self._session_id:
+            return
+        self.status_lbl.SetLabel(_("main.status.error", error=err))
+        speaker.say(_("main.status.error", error=err), category="actions")
+
+    def _apply_batch(self, sess: int, res: dict[str, Any], is_initial: bool) -> None:
+        if not self or sess != self._session_id:
+            return
+        if res.get("continuation"):
+            self._continuation = str(res["continuation"])
+        if res.get("send_params"):
+            self._send_params = str(res["send_params"])
+        if res.get("view_modes"):
+            self._view_modes = list(res["view_modes"])
+        self._is_replay = bool(res.get("is_replay"))
+        self._sync_send_controls()
+
+        msgs = res.get("messages") or []
+        added: list[dict[str, str]] = []
+        for m in msgs:
+            mid = str(m.get("id") or f"{m.get('time_text','')}|{m.get('author','')}|{m.get('text','')}")
+            if mid in self._seen_ids:
+                continue
+            self._seen_ids.add(mid)
+            self._messages.append(m)
+            added.append(m)
+            row = self.chat_list.GetItemCount()
+            idx = self.chat_list.InsertItem(row, str(m.get("time_text") or ""))
+            author_lbl = str(m.get("author") or "User")
+            if m.get("badge"):
+                author_lbl = f"{author_lbl} [{m['badge']}]"
+            self.chat_list.SetItem(idx, 1, author_lbl)
+            self.chat_list.SetItem(idx, 2, str(m.get("text") or ""))
+
+        # Cap displayed history cleanly to avoid unbounded UI growth
+        while len(self._messages) > 600:
+            self._messages.pop(0)
+            self.chat_list.DeleteItem(0)
+
+        if is_initial:
+            self._initial_batch_done = True
+            self.status_lbl.SetLabel(_("live_chat.active_count", count=len(self._messages)))
+            if self._messages and self.chat_list.GetFirstSelected() == -1:
+                last_idx = self.chat_list.GetItemCount() - 1
+                self.chat_list.Select(last_idx)
+                self.chat_list.Focus(last_idx)
+                self._show_msg(last_idx)
+        elif added:
+            self.status_lbl.SetLabel(_("live_chat.active_count", count=len(self._messages)))
+            if self.speak_cb.GetValue():
+                # Read up to 2 newest incoming messages per tick so speech doesn't backlog
+                for nm in added[-2:]:
+                    speaker.say(f"{nm.get('author', '')}: {nm.get('text', '')}", category="player")
+
+    def _on_select_msg(self, event: wx.ListEvent) -> None:
+        self._show_msg(event.GetIndex())
+
+    def _show_msg(self, idx: int) -> None:
+        if 0 <= idx < len(self._messages):
+            m = self._messages[idx]
+            badge = f" [{m['badge']}]" if m.get("badge") else ""
+            t = f" ({m['time_text']})" if m.get("time_text") else ""
+            self.detail_txt.SetValue(f"{m.get('author', '')}{badge}{t}:\r\n{m.get('text', '')}")
+
+    def _on_mode_changed(self, _evt: wx.CommandEvent) -> None:
+        mode = "all" if self.mode_choice.GetSelection() == 1 else "top"
+        self.config.set("live_chat", "mode", mode)
+        if self._video_url and self._view_modes:
+            # Restart stream session in newly chosen mode cleanly
+            self.open_stream(self._video_url, self._video_title)
+
+    def _on_toggle_pause(self, _evt: wx.CommandEvent) -> None:
+        with self._lock:
+            self._paused = not self._paused
+            paused = self._paused
+        self.pause_btn.SetLabel(_("live_chat.resume_btn") if paused else _("live_chat.pause_btn"))
+        speaker.say(_("live_chat.paused_msg" if paused else "live_chat.resumed_msg"), category="actions")
+
+    def _on_toggle_speak(self, _evt: wx.CommandEvent) -> None:
+        val = bool(self.speak_cb.GetValue())
+        self.config.set("live_chat", "speak_new", val)
+
+    def _on_send(self, _evt: wx.CommandEvent) -> None:
+        txt = self.send_ctrl.GetValue().strip()
+        if not txt or not self._send_params or not self.auth or not self.auth.is_google_signed_in():
+            return
+        sp = self._send_params
+        self.send_btn.Enable(False)
+
+        def _worker() -> None:
+            try:
+                self.auth.send_live_chat_message(sp, txt)
+                wx.CallAfter(self._on_sent_done, txt, None)
+            except Exception as exc:
+                wx.CallAfter(self._on_sent_done, txt, str(exc))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _on_sent_done(self, txt: str, err: str | None) -> None:
+        if not self:
+            return
+        self._sync_send_controls()
+        if err:
+            wx.MessageBox(_("main.status.error", error=err), _("live_chat.send_btn"), wx.OK | wx.ICON_ERROR, self)
+            return
+        self.send_ctrl.SetValue("")
+        speaker.say(_("live_chat.sent_msg"), category="actions")
+
+    def _on_copy(self, _evt: wx.CommandEvent) -> None:
+        lines = [
+            f"[{m.get('time_text', '')}] {m.get('author', '')}: {m.get('text', '')}".strip()
+            for m in self._messages
+        ]
+        if copy_text_to_clipboard("\r\n".join(lines)):
+            speaker.say(_("msg.copied"))

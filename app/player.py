@@ -5,7 +5,7 @@ from typing import Callable
 
 import mpv
 
-from app.config import EQ_BANDS, EQ_PRESETS, ConfigManager
+from app.config import EQ_BANDS, EQ_PRESETS, ConfigManager, build_proxy_url
 
 
 def build_audio_filter_string(preset: str, bands: list[int] | None, normalize: bool) -> str:
@@ -130,6 +130,11 @@ class MpvPlayer:
 
             self._mpv["vid"] = "no" if audio_only else "auto"
             self._mpv["audio-files"] = [audio_url] if (audio_url and not audio_only) else []
+            proxy_url = build_proxy_url(getattr(self, "config", None))
+            try:
+                self._mpv["http-proxy"] = proxy_url if proxy_url.startswith(("http://", "https://")) else ""
+            except Exception:
+                pass
             self._mpv["start"] = f"{start_pos:.1f}" if (start_pos is not None and start_pos > 1.0) else "none"
             self._mpv["pause"] = bool(start_paused)
             self._mpv.play(primary_url)
@@ -335,6 +340,11 @@ class MpvPlayer:
                     self._mpv["audio-device"] = "auto"
                 except Exception:
                     pass
+            try:
+                proxy_url = build_proxy_url(getattr(self, "config", None))
+                self._mpv["http-proxy"] = proxy_url if proxy_url.startswith(("http://", "https://")) else ""
+            except Exception:
+                pass
             self.apply_audio_effects()
 
     def shutdown(self) -> None:

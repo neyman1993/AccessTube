@@ -14,6 +14,7 @@ def get_app_dir() -> Path:
 
 APP_DIR = get_app_dir()
 BIN_DIR = APP_DIR / "bin"
+BIN_DEPS_DIR = BIN_DIR / "deps"
 DATA_DIR = APP_DIR / "data"
 YTDLP_EXT_DIR = BIN_DIR / "ytdlp_ext"
 LOCALES_DIR = Path(__file__).resolve().parent / "locales"
@@ -57,6 +58,98 @@ def ensure_portable_dirs() -> None:
     """Create required portable directories if missing."""
     for d in (BIN_DIR, DATA_DIR, YTDLP_EXT_DIR, USER_LOCALES_DIR, DEFAULT_DOWNLOADS_DIR):
         d.mkdir(parents=True, exist_ok=True)
+
+
+def _ensure_vulkan_runtime_fallback() -> None:
+    """Expose bundled bin/deps/vulkan-1.dll only if Windows cannot already load vulkan-1.dll."""
+    if sys.platform != "win32":
+        return
+    fallback_dll = BIN_DEPS_DIR / "vulkan-1.dll"
+    if not fallback_dll.is_file():
+        return
+    import ctypes
+
+    try:
+        ctypes.WinDLL("vulkan-1.dll")
+        return
+    except OSError:
+        pass
+
+    if hasattr(os, "add_dll_directory"):
+        try:
+            os.add_dll_directory(str(BIN_DEPS_DIR))
+        except OSError:
+            pass
+    dep_str = str(BIN_DEPS_DIR)
+    cur_path = os.environ.get("PATH", "")
+    if dep_str not in cur_path.split(os.pathsep):
+        os.environ["PATH"] = f"{dep_str}{os.pathsep}{cur_path}" if cur_path else dep_str
+    try:
+        ctypes.WinDLL(str(fallback_dll))
+    except OSError:
+        pass
+
+
+def get_pe_imported_dlls(dll_path: Path) -> list[str]:
+    """Return static PE DLL import names for diagnostics on Windows DLL load failures."""
+    import struct
+
+    data = dll_path.read_bytes()
+    if len(data) < 0x40 or data[:2] != b"MZ":
+        return []
+    e_lfanew = struct.unpack_from("<I", data, 0x3C)[0]
+    if e_lfanew + 24 > len(data) or data[e_lfanew : e_lfanew + 4] != b"PE\x00\x00":
+        return []
+    _, num_sections, _, _, _, opt_size, _ = struct.unpack_from("<HHIIIHH", data, e_lfanew + 4)
+    opt_off = e_lfanew + 24
+    magic = struct.unpack_from("<H", data, opt_off)[0]
+    dd_off = opt_off + (112 if magic == 0x20B else 96)
+    imp_rva, _ = struct.unpack_from("<II", data, dd_off + 8)
+    if not imp_rva:
+        return []
+    sec_off = opt_off + opt_size
+    sections = [struct.unpack_from("<8sIIII", data, sec_off + i * 40)[1:5] for i in range(num_sections)]
+
+    def _rva_to_off(rva: int) -> int | None:
+        for vsize, va, rsize, rptr in sections:
+            if va <= rva < va + max(vsize, rsize):
+                return rptr + (rva - va)
+        return None
+
+    dlls: list[str] = []
+    off = _rva_to_off(imp_rva)
+    while off is not None and off + 20 <= len(data):
+        ilt, ts, fc, name_rva, ft = struct.unpack_from("<IIIII", data, off)
+        if not (ilt or ts or fc or name_rva or ft):
+            break
+        noff = _rva_to_off(name_rva)
+        if noff is not None:
+            end = data.find(b"\x00", noff)
+            if end != -1:
+                dlls.append(data[noff:end].decode("ascii", "replace"))
+        off += 20
+    return dlls
+
+
+def diagnose_dll_dependencies(dll_path: Path | None = None) -> list[str]:
+    """Probe static PE dependencies of libmpv-2.dll and return any unloadable DLL names."""
+    if sys.platform != "win32":
+        return []
+    target = dll_path or (BIN_DIR / "libmpv-2.dll")
+    if not target.is_file():
+        return [str(target)]
+    import ctypes
+
+    missing: list[str] = []
+    for imp in get_pe_imported_dlls(target):
+        low = imp.lower()
+        if low.startswith(("api-ms-", "ext-ms-")):
+            continue
+        try:
+            ctypes.WinDLL(imp)
+        except OSError:
+            missing.append(imp)
+    return missing
 
 
 def setup_portable_environment() -> None:
@@ -117,6 +210,8 @@ def setup_portable_environment() -> None:
                     os.add_dll_directory(d)
                 except OSError:
                     pass
+
+    _ensure_vulkan_runtime_fallback()
 
     # Ensure TLS CA bundle points to a valid existing cacert.pem (for requests & curl_cffi)
     try:

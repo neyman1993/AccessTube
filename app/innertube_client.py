@@ -890,6 +890,131 @@ class InnerTubeAuthClient:
             raise RuntimeError("Action token missing for this comment.")
         return self._post("comment/perform_comment_action", {"actions": [action_token]})
 
+    def edit_comment(self, update_params: str, new_text: str) -> dict[str, Any]:
+        clean = (new_text or "").strip()
+        if not clean:
+            raise ValueError("Comment text cannot be empty.")
+        if not update_params:
+            raise RuntimeError("Update parameters missing for this comment.")
+        return self._post(
+            "comment/update_comment",
+            {"updateCommentParams": update_params, "commentText": clean},
+        )
+
+    def send_live_chat_message(self, send_params: str, message_text: str) -> dict[str, Any]:
+        clean = (message_text or "").strip()
+        if not clean:
+            raise ValueError("Chat message cannot be empty.")
+        if not send_params:
+            raise RuntimeError("Live chat send parameters are missing (chat may be read-only or disabled).")
+        import secrets
+
+        return self._post(
+            "live_chat/send_message",
+            {
+                "params": send_params,
+                "richMessage": {"textSegments": [{"text": clean}]},
+                "clientMessageId": f"AccessTube-{secrets.token_hex(8)}",
+            },
+        )
+
+    def fetch_notifications(self, limit: int = 50) -> list[VideoItem]:
+        """Fetch YouTube account Bell notifications inbox."""
+        data = self._post(
+            "notification/get_notification_menu",
+            {"notificationsMenuRequestType": "NOTIFICATIONS_MENU_REQUEST_TYPE_INBOX"},
+        )
+        items: list[VideoItem] = []
+        seen: set[str] = set()
+        for node in _iter_dicts(data):
+            nr = node.get("notificationRenderer")
+            if not isinstance(nr, dict):
+                continue
+            nid = str(nr.get("notificationId") or "")
+            if nid and nid in seen:
+                continue
+            if nid:
+                seen.add(nid)
+            msg = _runs_text(nr.get("shortMessage")) or _runs_text(nr.get("title")) or "Notification"
+            sent = _runs_text(nr.get("sentTimeText"))
+            nav = nr.get("navigationEndpoint") or {}
+            we = nav.get("watchEndpoint") or {}
+            be = nav.get("browseEndpoint") or {}
+            vid = str(we.get("videoId") or "")
+            ch_id = str(be.get("browseId") or "") if str(be.get("browseId") or "").startswith("UC") else ""
+            ch_name = ""
+            # Extract channel name from footer / text if present
+            if not vid and not ch_id:
+                url = str(((nav.get("commandMetadata") or {}).get("webCommandMetadata") or {}).get("url") or "")
+                if url and not url.startswith("http"):
+                    url = f"https://www.youtube.com{url}"
+            else:
+                url = (
+                    f"https://www.youtube.com/watch?v={vid}"
+                    if vid
+                    else f"https://www.youtube.com/channel/{ch_id}"
+                )
+            comment_params = str(we.get("params") or "")
+            is_read = bool(nr.get("read", False))
+            items.append(
+                VideoItem(
+                    video_id=vid or ch_id or nid,
+                    title=msg,
+                    url=url or "https://www.youtube.com/",
+                    channel=ch_name,
+                    channel_id=ch_id,
+                    channel_url=f"https://www.youtube.com/channel/{ch_id}" if ch_id else "",
+                    published=sent,
+                    item_type="video" if vid else ("channel" if ch_id else "video"),
+                    notif_data={
+                        "notification_id": nid,
+                        "video_id": vid,
+                        "channel_id": ch_id,
+                        "comment_params": comment_params,
+                        "is_read": is_read,
+                    },
+                )
+            )
+            if len(items) >= limit:
+                break
+        return items
+
+    def set_channel_notification_preference(self, channel_id: str, mode: str) -> bool:
+        """Set YouTube Bell notification level ('all' | 'personalized' | 'none') for a channel."""
+        cid = (channel_id or "").strip()
+        if not cid or not self.is_valid():
+            raise RuntimeError("Valid Google session and channel ID are required.")
+        data = self._post("browse", {"browseId": cid})
+        mode_low = (mode or "personalized").strip().lower()
+        target_keywords = {
+            "all": ("all", "все", "tümü", "hamısı"),
+            "personalized": ("personal", "персонал", "kişiselleş", "fərdi"),
+            "none": ("none", "off", "отключ", "hiç", "heç", "yox"),
+        }.get(mode_low, ("personal",))
+
+        chosen_params = ""
+        for node in _iter_dicts(data):
+            snt = node.get("subscriptionNotificationToggleButtonRenderer")
+            if not isinstance(snt, dict):
+                continue
+            for subn in _iter_dicts(snt):
+                ep = subn.get("modifyChannelNotificationPreferenceEndpoint")
+                if isinstance(ep, dict) and ep.get("params"):
+                    text_ctx = (
+                        _runs_text(subn.get("text"))
+                        or str(((subn.get("accessibility") or {}).get("accessibilityData") or {}).get("label") or "")
+                    ).lower()
+                    if any(k in text_ctx for k in target_keywords):
+                        chosen_params = str(ep["params"])
+                        break
+            if chosen_params:
+                break
+
+        if not chosen_params:
+            raise RuntimeError("Notification preference option is unavailable (ensure you are subscribed to this channel).")
+        self._post("notification/modify_channel_notification_preference", {"params": chosen_params})
+        return True
+
     def report_watch_history(self, video_id: str) -> None:
         """Report playback + initial watchtime ping so YouTube marks this video in account Watch History."""
         if not video_id or not self.is_valid():
@@ -1082,3 +1207,120 @@ def _extract_playlists_from_payload(payload: dict[str, Any], out: dict[str, Vide
         if isinstance(cc, dict) and cc.get("token"):
             tokens.append(str(cc["token"]))
     return tokens
+
+
+def _parse_chat_item_dict(item: dict[str, Any]) -> dict[str, str] | None:
+    """Parse one liveChat item dict into {id, author, text, time_text, kind, badge}."""
+    if not isinstance(item, dict):
+        return None
+    for rkey in (
+        "liveChatTextMessageRenderer",
+        "liveChatPaidMessageRenderer",
+        "liveChatPaidStickerRenderer",
+        "liveChatMembershipItemRenderer",
+        "liveChatSponsorshipsGiftPurchaseAnnouncementRenderer",
+    ):
+        r = item.get(rkey)
+        if not isinstance(r, dict):
+            continue
+        mid = str(r.get("id") or "")
+        author = _runs_text(r.get("authorName")) or ""
+        if rkey == "liveChatSponsorshipsGiftPurchaseAnnouncementRenderer":
+            hdr = ((r.get("header") or {}).get("liveChatSponsorshipsHeaderRenderer") or {})
+            author = _runs_text(hdr.get("authorName")) or author
+            msg = _runs_text(hdr.get("primaryText")) or "Gifted memberships"
+        else:
+            msg = _runs_text(r.get("message")) or _runs_text(r.get("headerSubtext")) or _runs_text(r.get("headerPrimaryText"))
+        amount = _runs_text(r.get("purchaseAmountText"))
+        if amount:
+            msg = f"[{amount}] {msg}".strip()
+        time_txt = _runs_text(r.get("timestampText"))
+        badges: list[str] = []
+        for b in r.get("authorBadges") or []:
+            lr = (b.get("liveChatAuthorBadgeRenderer") or {})
+            tip = str(lr.get("tooltip") or "").strip()
+            if tip:
+                badges.append(tip)
+        if not author and not msg:
+            continue
+        return {
+            "id": mid,
+            "author": author or "User",
+            "text": msg or "",
+            "time_text": time_txt,
+            "badge": ", ".join(badges),
+            "kind": rkey,
+        }
+    return None
+
+
+def parse_live_chat_payload(data: dict[str, Any]) -> dict[str, Any]:
+    """Parse live_chat/get_live_chat or get_live_chat_replay JSON response cleanly."""
+    lco = ((data.get("continuationContents") or {}).get("liveChatContinuation") or {})
+    messages: list[dict[str, str]] = []
+
+    def _collect_actions(actions_list: list[Any]) -> None:
+        for act in actions_list or []:
+            if not isinstance(act, dict):
+                continue
+            acia = act.get("addChatItemAction")
+            if isinstance(acia, dict):
+                parsed = _parse_chat_item_dict(acia.get("item") or {})
+                if parsed:
+                    messages.append(parsed)
+                continue
+            rcia = act.get("replayChatItemAction")
+            if isinstance(rcia, dict):
+                _collect_actions(rcia.get("actions") or [])
+
+    _collect_actions(lco.get("actions") or [])
+
+    next_tok = ""
+    timeout_ms = 3000
+    is_replay = False
+    for cont in lco.get("continuations") or []:
+        if not isinstance(cont, dict):
+            continue
+        for ckey in (
+            "invalidationContinuationData",
+            "timedContinuationData",
+            "reloadContinuationData",
+            "liveChatReplayContinuationData",
+        ):
+            cdata = cont.get(ckey)
+            if isinstance(cdata, dict) and cdata.get("continuation"):
+                next_tok = str(cdata["continuation"])
+                if ckey == "liveChatReplayContinuationData":
+                    is_replay = True
+                if cdata.get("timeoutMs"):
+                    try:
+                        timeout_ms = max(1500, min(15000, int(cdata["timeoutMs"])))
+                    except Exception:
+                        pass
+                break
+        if next_tok:
+            break
+
+    view_modes: list[tuple[str, str]] = []
+    hdr = ((lco.get("header") or {}).get("liveChatHeaderRenderer") or {})
+    sub_items = (((hdr.get("viewSelector") or {}).get("sortFilterSubMenuRenderer") or {}).get("subMenuItems") or [])
+    for sm in sub_items:
+        title = str(sm.get("title") or "").strip()
+        tok = str((((sm.get("continuation") or {}).get("reloadContinuationData") or {}).get("continuation")) or "")
+        if title and tok:
+            view_modes.append((title, tok))
+
+    send_params = ""
+    ap = (lco.get("actionPanel") or {}).get("liveChatMessageInputRenderer") or {}
+    send_ep = (((((ap.get("sendButton") or {}).get("buttonRenderer") or {}).get("serviceEndpoint") or {}).get("sendLiveChatMessageEndpoint")) or {})
+    if send_ep.get("params"):
+        send_params = str(send_ep["params"])
+
+    return {
+        "messages": messages,
+        "continuation": next_tok,
+        "timeout_ms": timeout_ms,
+        "view_modes": view_modes,
+        "send_params": send_params,
+        "is_replay": is_replay,
+    }

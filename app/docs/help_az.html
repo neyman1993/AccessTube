@@ -95,14 +95,27 @@
   </ul>
 
   <h2>7. YouTube Music bölməsi</h2>
-  <p><strong>YouTube Music</strong> menyusundan Tövsiyələr, Kəşf et, Top-çartlar, Bəyənilənlər və Kitabxana açılır. Kontekst menyusunda trek üçün <strong>Təsvir...</strong>, <strong>Mahnı sözləri...</strong>, <strong>Oxşar Musiqilər</strong> və <strong>Radio / Qarışıq Aç</strong> mövcuddur.</p>
+  <p><strong>YouTube Music</strong> menyusundan Tövsiyələr, Kəşf et, Top-çartlar, Bəyənilənlər və Kitabxana açılır. Kontekst menyusunda trek üçün <strong>Təsvir...</strong>, <strong>Mahnı sözləri...</strong>, <strong>Oxşar Musiqilər</strong>, <strong>Radio / Qarışıq Aç</strong>, həmçinin <strong>İfaçını Aç</strong> və <strong>Albomu Aç</strong> mövcuddur.</p>
 
-  <h2>8. Yeniləmələr, Xəta jurnalı və 2.1.0 Yenilikləri</h2>
+  <h2>8. Canlı Söhbət, İcma Paylaşımları, Bildirişlər, SponsorBlock və Proxy</h2>
   <ul>
-    <li><strong>Tənzimləmələr → Yeniləmələr və Komponentlər</strong> bölməsindən AccessTube, <code>yt-dlp</code> və köməkçi mühərrikləri (<code>yt-dlp-ejs</code>, <code>QuickJS</code>, <code>FFmpeg</code>, <code>libmpv</code>) yeniləyə bilərsiniz.</li>
-    <li>Bütün mühərrik arxivləri (<code>BCJ2</code> sıxışdırmalı <code>libmpv</code> daxil) <code>%TEMP%</code> olmadan birbaşa <code>bin/</code> qovluğunda açılır və müvəqqəti fayllar silinir.</li>
-    <li>Başlanğıcda kritik xəta baş verərsə texniki məlumatlar <code>error.log</code> faylına yazılır.</li>
+    <li><strong>Canlı Söhbət (<code>L</code>):</strong> yayım siyahılarının kontekst menyusundan (<em>Canlı Yayımlar</em>, kanalın <em>Yayımlar</em> bölməsi — bitmiş yayım təkrarları daxil — və ya <code>LIVE</code> nişanlı videolar) yaxud <strong>Oxutma → Canlı Söhbət...</strong> vasitəsilə açılır.
+      <ul>
+        <li><em>Əsas Söhbət / Bütün Mesajlar</em> filtri (seçim söhbət pəncərəsində avtomatik yadda saxlanır), ekran oxuyucu fokusunu pozmadan <strong>Axını Dayandır</strong>, <strong>Gələn canlı söhbət mesajlarını ucadan oxu</strong> qutusu (susmaya görə söndürülüb, <strong>Tənzimləmələr → Əlçatanlıq</strong> bölməsində də var) və Google hesabı ilə mesaj göndərmə mövcuddur.</li>
+        <li><strong>Arxa Planda Gizlət</strong> pəncərəni arxa plana keçirərək söhbəti (və işarəlidirsə səsləndirməni) aktiv saxlayır; <strong>Söhbəti Bağla</strong>, <strong><code>Esc</code></strong> və <code>Alt+F4</code> isə söhbəti tam dayandırır.</li>
+      </ul>
+    </li>
+    <li><strong>İcma Paylaşımları, Sıralama və Bildirişlər (Zəng):</strong> kanal menyusundan <strong>İcma Paylaşımları</strong> (sorğular və əlavə video) və <strong>Kanal Bildirişləri</strong> idarə olunur, kanal videoları (<em>Ən Yenilər / Populyar / Ən Köhnələr</em>) sıralanır və <strong>YouTube → Bildirişlər</strong> açılır.</li>
+    <li><strong>Şərhləri Redaktə / Silmə və Vaxt Nişanları:</strong> öz şərh/cavablarınızı redaktə edib silə, təsvir və şərhlərdəki vaxt nişanlarına (<code>12:34</code>) birbaşa keçə bilərsiniz.</li>
+    <li><strong>SponsorBlock (<code>Tənzimləmələr → SponsorBlock</code>):</strong> bütün xanaları susmaya görə söndürülmüş ayrı vərəq; izləyərkən və ya endirərkən reklam/giriş hissələrini keçib kəsməyə imkan verir.</li>
+    <li><strong>Şəbəkə Proxy (<code>Tənzimləmələr → Ümumi</code>):</strong> <code>HTTP / HTTPS / SOCKS5</code> proxy və yoxlama düyməsi YouTube, <code>yt-dlp</code>, <code>mpv</code>, YTM və <code>Microsoft Neural</code> TTS üçün işləyir.</li>
   </ul>
-  <p><strong>2.1.0 yenilikləri:</strong> Eksperimental TTS Altyazı Səsləndirməsi (12 çoxdilli Neural səs + 64-bit və 32-bit SAPI5 / OneCore, pauza ilə sinxron başlanğıc, təbii səs tonu, video bitsə də tamamlama rejimi, 2 qısayol <code>F8</code>/<code>Shift+F8</code>), bütün siyahılarda <code>Ctrl+Space</code> seçimi, <code>yt-dlp 2026.12.12</code>, <code>Ctrl+M</code> trey bərpası, portativ Firefox <code>Data</code> dəstəyi və 0% səs düzəlişi.</p>
+
+  <h2>9. Yeniləmələr, Başlanğıc Uyğunluğu və 2.2.0 Yenilikləri</h2>
+  <ul>
+    <li><strong>Tənzimləmələr → Yeniləmələr və Komponentlər</strong> bölməsindən AccessTube, <code>yt-dlp</code> və köməkçi mühərriklər yenilənir və <code>bin/</code> daxilində açılır.</li>
+    <li>Paketə rəqəmsal imzalı rəsmi ehtiyat <strong><code>vulkan-1.dll</code></strong> (<code>bin/deps/</code>, LunarG) daxildir: Vulkan drayveri olmayan Windows sistemlərində belə proqram dərhal işə düşür (mövcud drayverlərdə sistem faylı işləyir). Başqa DLL çatışmadıqda <code>error.log</code> dəqiq adını yazır; altyazısı olmayan videolarda TTS səbəbi aydın bildirir.</li>
+  </ul>
+  <p><strong>2.2.0 yenilikləri:</strong> daxili rəsmi <code>vulkan-1.dll</code> + DLL diaqnostikası, <strong>Arxa Planda Gizlət</strong> və <strong>Söhbəti Bağla / <code>Esc</code></strong> rejimli <strong>Canlı Söhbət (<code>L</code>)</strong>, kanal <strong>İcma Paylaşımları</strong> və video sıralaması, <strong>Bildirişlər</strong>, <strong>SponsorBlock</strong> vərəqi (hamısı söndürülüb), <strong>Proxy</strong>, YTM <strong>İfaçı / Albom</strong>, şərh redaktəsi/silmə, vaxt nişanları və altyazısız videoda TTS düzəlişi.</p>
 </body>
 </html>

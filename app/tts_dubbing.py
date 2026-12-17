@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
+from app.config import build_proxy_url
 from app.paths import DATA_DIR, find_binary
 
 TTS_VOICES_CACHE_FILE = DATA_DIR / "tts_edge_voices.json"
@@ -846,6 +847,7 @@ def synthesize_cue_to_file(
     stem: str,
     rate_pct: int = 0,
     target_lang: str = "",
+    proxy_url: str = "",
 ) -> Path:
     """Synthesize text using selected Microsoft Neural or SAPI5/OneCore voice to an audio file."""
     clean = _clean_speakable_text(text)
@@ -867,9 +869,11 @@ def synthesize_cue_to_file(
         out_path = out_dir / f"{stem}.mp3"
         rate_str = f"{rate_clamped:+d}%"
         bcp47 = _target_lang_bcp47(target_lang)
+        eff_proxy = (proxy_url or "").strip() or None
 
         async def _run(use_voice: str) -> None:
-            comm = edge_tts.Communicate(clean, use_voice, rate=rate_str)
+            kw = {"proxy": eff_proxy} if eff_proxy else {}
+            comm = edge_tts.Communicate(clean, use_voice, rate=rate_str, **kw)
             await comm.save(str(out_path))
 
         attempts: list[tuple[str, str]] = [(raw_id, bcp47)]
@@ -1565,6 +1569,7 @@ class SubtitleDubController:
                                 stem=f"cue_{sess}_{ci}",
                                 rate_pct=rate_pct,
                                 target_lang=tgt,
+                                proxy_url=build_proxy_url(self.config),
                             )
                             dur = get_audio_duration_seconds(p, cues[ci].text)
                             with self._lock:
@@ -1638,6 +1643,7 @@ class SubtitleDubController:
                 stem=f"cue_{sess}_{idx}",
                 rate_pct=rate_pct,
                 target_lang=target_lang,
+                proxy_url=build_proxy_url(self.config),
             )
             dur = get_audio_duration_seconds(p, cue.text)
             with self._lock:

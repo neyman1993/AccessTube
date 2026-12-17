@@ -102,14 +102,27 @@
   </ul>
 
   <h2>7. YouTube Music Kullanımı</h2>
-  <p><strong>YouTube Music</strong> menüsünden Öneriler, Keşfet, En İyiler, Ruh Halleri, Beğenilen Müzikler ve Kitaplık bölümlerine ulaşın. Bağlam menüsünde şarkı için <strong>Açıklama...</strong>, <strong>Şarkı Sözleri...</strong>, <strong>Benzer Müzikler</strong> (YTM İlgili sekmesi) ve <strong>Radyo / Karışık Aç</strong> bulunur.</p>
+  <p><strong>YouTube Music</strong> menüsünden Öneriler, Keşfet, En İyiler, Ruh Halleri, Beğenilen Müzikler ve Kitaplık bölümlerine ulaşın. Bağlam menüsünde şarkı için <strong>Açıklama...</strong>, <strong>Şarkı Sözleri...</strong>, <strong>Benzer Müzikler</strong>, <strong>Radyo / Karışık Aç</strong>, ayrıca <strong>Sanatçıyı Aç</strong> ve <strong>Albümü Aç</strong> bulunur.</p>
 
-  <h2>8. Güncellemeler, Hata Günlüğü ve 2.1.0 Yenilikleri</h2>
+  <h2>8. Canlı Sohbet, Topluluk Gönderileri, Bildirimler, SponsorBlock ve Proxy</h2>
   <ul>
-    <li><strong>Ayarlar → Güncellemeler ve Bileşenler</strong> bölümünde program, <code>yt-dlp</code> ve yardımcı motorlar (<code>yt-dlp-ejs</code>, <code>QuickJS</code>, <code>FFmpeg</code>, <code>libmpv</code>) ayrı ayrı kontrol edilip güncellenebilir.</li>
-    <li>Motor arşivleri (<code>BCJ2</code> sıkıştırmalı <code>libmpv</code> dahil) <code>%TEMP%</code> kullanmadan doğrudan uygulama içi <code>bin/</code> klasöründe çıkarılır ve geçici dosyalar hemen silinir.</li>
-    <li>Kritik başlangıç hatası oluşursa teknik ayrıntılar otomatik olarak <code>error.log</code> dosyasına kaydedilir.</li>
+    <li><strong>Canlı Sohbet (<code>L</code>):</strong> yayın listelerindeki bağlam menüsünden (<em>Canlı Yayınlar</em>, kanalın <em>Yayınlar</em> sekmesi — bitmiş yayın tekrarları dahil — veya <code>LIVE</code> etiketli videolar) ya da <strong>Oynatma → Canlı Sohbet...</strong> üzerinden açılır.
+      <ul>
+        <li><em>Önemli Sohbet / Tüm Mesajlar</em> filtresi (seçiminiz sohbet penceresinde otomatik hatırlanır), ekran okuyucu odağını bozmadan <strong>Akışı Duraklat</strong>, <strong>Gelen canlı sohbet mesajlarını sesli oku</strong> onay kutusu (varsayılan kapalı, aynı ayar <strong>Ayarlar → Erişilebilirlik</strong> altındadır) ve Google hesabıyla mesaj gönderme içerir.</li>
+        <li><strong>Arka Plana Gizle</strong> düğmesi sohbeti arka planda çalışır (ve işaretliyse sesli okur) bırakır; <strong>Sohbeti Kapat</strong>, <strong><code>Esc</code></strong> veya <code>Alt+F4</code> sohbeti ve okumayı tamamen durdurur.</li>
+      </ul>
+    </li>
+    <li><strong>Topluluk Gönderileri, Sıralama ve Bildirimler (Zil):</strong> kanal menüsünden <strong>Topluluk Gönderileri</strong> (anketler ve ekli video oynatma) ile <strong>Kanal Bildirimleri</strong> (<em>Tümü / Kişiselleştirilmiş / Kapalı</em>) yönetilebilir, kanal videoları (<em>En Yeni / Popüler / En Eski</em>) sıralanabilir ve <strong>YouTube → Bildirimler</strong> görüntülenebilir.</li>
+    <li><strong>Yorum Düzenleme / Silme ve Zaman Damgaları:</strong> kendi yorum ve yanıtlarınızı düzenleyebilir veya silebilir; açıklama ve yorumlardaki zaman damgalarına (<code>12:34</code>) doğrudan atlayabilirsiniz.</li>
+    <li><strong>SponsorBlock (<code>Ayarlar → SponsorBlock</code>):</strong> tüm seçenekleri varsayılan olarak kapalı ayrı sekme; izlerken veya indirirken sponsorlu bölümleri ve giriş/çıkışları atlayıp kesebilirsiniz.</li>
+    <li><strong>Ağ Proxy (<code>Ayarlar → Genel</code>):</strong> <code>HTTP / HTTPS / SOCKS5</code> proxy ve bağlantı testi YouTube, <code>yt-dlp</code>, <code>mpv</code>, YTM ve <code>Microsoft Neural</code> TTS için çalışır.</li>
   </ul>
-  <p><strong>Sürüm 2.1.0 yenilikleri:</strong> Deneysel TTS Altyazı Seslendirme (12 çok dilli Neural ses + 64-bit ve 32-bit SAPI5 / OneCore, duraklatılmış tam senkron başlangıç, doğal tonda hız ayarı, video bitse de tamamlama modu, 2 kısayol <code>F8</code>/<code>Shift+F8</code>), tüm arama sonuçlarında <code>Ctrl+Space</code> çoklu seçim, güncel <code>yt-dlp 2026.12.12</code>, <code>Ctrl+M</code> tepsi geri alma, taşınabilir Firefox <code>Data</code> klasörü desteği ve %0 ses sabitlemesi.</p>
+
+  <h2>9. Güncellemeler, Başlangıç Uyumluluğu ve 2.2.0 Yenilikleri</h2>
+  <ul>
+    <li><strong>Ayarlar → Güncellemeler ve Bileşenler</strong> bölümünde program, <code>yt-dlp</code> ve yardımcı motorlar ayrı ayrı güncellenebilir ve doğrudan <code>bin/</code> içinde çıkarılır.</li>
+    <li>Pakete dijital imzalı resmi yedek <strong><code>vulkan-1.dll</code></strong> (<code>bin/deps/</code>, LunarG) dahildir; Vulkan sürücüsü olmayan Windows PC'lerde de ek kurulum olmadan açılır (mevcut sürücülerde sistem dosyası korunur). Eksik DLL olursa <code>error.log</code> dosya adını gösterir; altyazısız videolarda TTS neden çeviri yapamadığını açıkça bildirir.</li>
+  </ul>
+  <p><strong>Sürüm 2.2.0 yenilikleri:</strong> dahili resmi <code>vulkan-1.dll</code> + DLL hata teşhisi, <strong>Arka Plana Gizle</strong> ile <strong>Sohbeti Kapat / <code>Esc</code></strong> ayrımlı <strong>Canlı Sohbet (<code>L</code>)</strong>, kanal <strong>Topluluk Gönderileri</strong> ve video sıralama, <strong>Bildirimler (Zil)</strong>, <strong>SponsorBlock</strong> sekmesi (tümü varsayılan kapalı), <strong>Proxy</strong>, YTM <strong>Sanatçı / Albüm</strong> geçişi, yorum düzenleme/silme, canlı zaman damgaları ve altyazısız videoda TTS düzeltmesi.</p>
 </body>
 </html>

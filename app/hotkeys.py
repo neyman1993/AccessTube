@@ -71,6 +71,8 @@ ACTION_ORDER: tuple[str, ...] = (
     "goto_time",
     "bookmark_add",
     "bookmarks_list",
+    "live_chat",
+    "notifications",
     "toggle_tts_dub",
     "tts_dub_status_window",
 )
@@ -98,6 +100,7 @@ TEXT_SAFE_PASS_KEYS = {
     "I",
     "C",
     "G",
+    "L",
     "M",
     "[",
     "]",

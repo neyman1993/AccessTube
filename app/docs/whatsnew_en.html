@@ -13,6 +13,24 @@
   <h1>What's New (Full Changelog) — AccessTube</h1>
   <p>Developer: <strong>Neyman Agayev</strong> (<a href="mailto:neyman.agayev@gmail.com">neyman.agayev@gmail.com</a>)</p>
 
+  <h2>Version 2.2.0 — AccessTube</h2>
+  <ul>
+    <li><strong>Out-of-the-Box Windows Startup Compatibility (Bundled Official <code>vulkan-1.dll</code>):</strong>
+      <ul>
+        <li>Includes the official digitally signed fallback <strong>Vulkan Loader (<code>bin/deps/vulkan-1.dll</code> from LunarG / Khronos Group)</strong>. On Windows PCs without Vulkan GPU drivers installed (older hardware, VMs, or generic display drivers), <code>libmpv-2.dll</code> now loads automatically without installing extra packages (systems that already provide <code>vulkan-1.dll</code> continue using the native system driver).</li>
+        <li>Improved startup crash diagnostics: if any system DLL dependency is missing, both the startup error dialog and <code>error.log</code> now identify the exact missing DLL name.</li>
+      </ul>
+    </li>
+    <li><strong>Accessible Live Chat Window:</strong> non-modal Live Chat dialog (<code>L</code> hotkey by default, <strong>Playback → Live Chat...</strong>, and context menu on Live Streams / Channel Streams lists for active broadcasts and ended stream replays). Includes <em>Top Chat / All Messages</em> filtering (automatically remembered inside the chat window), feed pause without jumping screen-reader focus, incoming message speech toggle in <strong>Settings → Accessibility</strong> (off by default), message sending when signed in with Google, plus distinct <strong>Hide in Background</strong> (keeps polling and speaking in the background) and <strong>Close Chat / <code>Esc</code> / <code>Alt+F4</code></strong> (stops polling and speech completely).</li>
+    <li><strong>Channel Community Posts &amp; Video Sorting:</strong> added <strong>Community Posts</strong> (full text, poll results, and attached video playback) plus server-side channel video sorting (<em>Latest First / Popular / Oldest First</em>).</li>
+    <li><strong>YouTube Account Notifications (Bell):</strong> added <strong>YouTube → Notifications</strong> inbox when signed in with Google, plus channel notification levels (<em>All / Personalized / None</em>).</li>
+    <li><strong>SponsorBlock (Dedicated Settings Tab):</strong> new <strong>SponsorBlock</strong> tab supporting playback skipping, segment removal during downloads, and category checkboxes (all disabled by default).</li>
+    <li><strong>YouTube Music Artist &amp; Album Links:</strong> added <strong>Open Artist</strong> and <strong>Open Album</strong> directly from any YTM track context menu.</li>
+    <li><strong>Edit/Delete Own Comments &amp; Live Timestamps:</strong> edit or remove your own comments and replies, and jump straight to timestamps (e.g. <code>12:34</code>) detected inside video descriptions and comments.</li>
+    <li><strong>Network Proxy Support (HTTP / HTTPS / SOCKS5):</strong> configurable proxy settings with connectivity test in <strong>Settings → General</strong>, routed across YouTube, <code>yt-dlp</code>, <code>mpv</code>, YouTube Music, and <code>Microsoft Neural</code> TTS.</li>
+    <li><strong>TTS Missing-Subtitles Fix:</strong> resolved the <code>not enough values to unpack (expected 3, got 0)</code> crash on videos without subtitles — AccessTube now cleanly explains that translation dubbing is unavailable because the video has no subtitles.</li>
+  </ul>
+
   <h2>Version 2.1.0 — AccessTube</h2>
   <ul>
     <li><strong>Subtitle Voiceover Translation (TTS — <em>Experimental Feature</em>):</strong>

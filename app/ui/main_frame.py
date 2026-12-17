@@ -17,7 +17,7 @@ import wx.adv
 from app.accessibility import copy_text_to_clipboard, speaker
 from app.app_updater import check_app_updates
 from app.auth_service import AuthAndSubscriptionsService
-from app.config import DEFAULT_GLOBAL_HOTKEYS, ConfigManager
+from app.config import DEFAULT_GLOBAL_HOTKEYS, ConfigManager, apply_proxy_environment
 from app.engine_updater import check_all_engine_updates, install_engine_update
 from app.error_logger import error_logger
 from app.hotkeys import (
@@ -43,6 +43,7 @@ from app.ui.details_dialogs import (
     ChaptersDialog,
     ClipDownloadDialog,
     CommentsDialog,
+    CommunityPostDialog,
     DescriptionDialog,
     DownloadManager,
     DownloadsDialog,
@@ -50,6 +51,7 @@ from app.ui.details_dialogs import (
     EqualizerDialog,
     GoToTimeDialog,
     LicenseDialog,
+    LiveChatDialog,
     LyricsDialog,
     OnlinePlaylistDialog,
     OpenUrlDialog,
@@ -179,6 +181,11 @@ class MainFrame(wx.Frame):
         self._tts_waiting_for_ready: bool = False
         self._tts_deferred_eof: bool = False
         self._tts_dub_dialog: TtsDubStatusDialog | None = None
+        self._live_chat_dialog: LiveChatDialog | None = None
+        self._sponsorblock_segments: list[dict[str, Any]] = []
+        self._sb_skipped_uuids: set[str] = set()
+        self._sb_last_skip_ts: float = 0.0
+        apply_proxy_environment(self.config)
         self.tts_dub = SubtitleDubController(
             self.config,
             self.player,
@@ -512,6 +519,7 @@ class MainFrame(wx.Frame):
         self._add_section_item(m_yt, "subscriptions", "yt", self._lbl_with_hk(_("menu.view.channels"), "load_subscriptions"), self._show_subscribed_channels, enabled=has_subs_access)
         self._add_section_item(m_yt, "subs_feed", "yt", self._lbl_with_hk(_("menu.view.subs_feed"), "subs_feed"), self._show_subscriptions_feed, enabled=has_subs_access)
         self._add_section_item(m_yt, "new_uploads", "yt", self._lbl_with_hk(_("menu.view.new_uploads"), "check_new_uploads"), lambda: self._check_new_uploads(interactive=True), enabled=has_subs_access)
+        self._add_section_item(m_yt, "notifications", "yt", self._lbl_with_hk(_("menu.youtube.notifications"), "notifications"), self._show_notifications, enabled=signed_in)
         self._add_section_item(m_yt, "my_playlists", "yt", _("menu.view.playlists"), self._show_google_playlists, enabled=signed_in)
         self._add_section_item(m_yt, "watch_later", "yt", _("menu.view.watch_later"), self._show_google_watch_later, enabled=signed_in)
         self._add_section_item(m_yt, "liked", "yt", _("menu.view.liked"), self._show_google_liked, enabled=signed_in)
@@ -579,6 +587,7 @@ class MainFrame(wx.Frame):
         self._add_menu_item(m_pb, _("ctx.select_audio_track"), self._select_audio_track_for_selected)
         self._add_menu_item(m_pb, self._lbl_with_hk(_("ctx.tts_dub_toggle"), "toggle_tts_dub"), self._toggle_tts_dub)
         self._add_menu_item(m_pb, self._lbl_with_hk(_("menu.playback.tts_dub_status"), "tts_dub_status_window"), self._open_tts_dub_status_dialog)
+        self._add_menu_item(m_pb, self._lbl_with_hk(_("menu.playback.live_chat"), "live_chat"), self._open_live_chat)
         m_pb.AppendSeparator()
         self._add_menu_item(m_pb, self._lbl_with_hk(_("menu.playback.announce_time"), "announce_time"), self._action_announce_time)
         self._add_menu_item(m_pb, self._lbl_with_hk(_("menu.playback.fullscreen"), "fullscreen_toggle"), self._toggle_fullscreen)
@@ -965,6 +974,8 @@ class MainFrame(wx.Frame):
             "goto_time": self._open_goto_time_dialog,
             "bookmark_add": self._add_bookmark_here,
             "bookmarks_list": self._open_bookmarks_dialog,
+            "live_chat": self._open_live_chat,
+            "notifications": self._show_notifications,
         }
         fn = handlers.get(action)
         if fn:
@@ -1508,15 +1519,34 @@ class MainFrame(wx.Frame):
             _("ctx.subscribe") if signed_in else _("ctx.subscribe_local")
         )
 
+        if item.community_post:
+            self._add_menu_item(menu, _("community.open_post"), lambda: self._open_community_post(item))
+            att_vid = str(item.community_post.get("attached_video_id") or "")
+            if att_vid:
+                att_title = str(item.community_post.get("attached_video_title") or att_vid)
+                self._add_menu_item(menu, _("community.open_video_btn"), lambda: self._open_attached_post_video(att_vid, att_title))
+            if item.channel_url or item.channel_id:
+                self._add_menu_item(menu, _("ctx.open_channel"), lambda: self._open_selected_channel(tab=t))
+            link_sub = wx.Menu()
+            self._add_menu_item(link_sub, _("ctx.copy_url"), self._copy_selected_url)
+            self._add_menu_item(link_sub, _("ctx.open_browser"), self._open_selected_in_browser)
+            menu.AppendSubMenu(link_sub, _("ctx.group_link"))
+            self.PopupMenu(menu)
+            menu.Destroy()
+            return
+
         if item.item_type == "channel":
             self._add_menu_item(menu, _("ctx.open_channel"), lambda: self._open_selected_channel(tab=t))
             self._add_menu_item(menu, _("ctx.open_channel_streams"), lambda: self._open_selected_channel_streams(tab=t))
             self._add_menu_item(menu, _("ctx.open_channel_shorts"), lambda: self._open_selected_channel_shorts(tab=t))
             self._add_menu_item(menu, _("ctx.open_channel_podcasts"), lambda: self._open_selected_channel_podcasts(tab=t))
             self._add_menu_item(menu, _("ctx.open_channel_playlists"), lambda: self._open_selected_channel_playlists(tab=t))
+            self._add_menu_item(menu, _("ctx.open_channel_posts"), lambda: self._open_selected_channel_posts(tab=t))
             self._add_menu_item(menu, _("ctx.search_in_channel"), lambda: self._search_selected_channel(tab=t))
             if item.channel_id:
                 self._add_menu_item(menu, sub_lbl, lambda: self._toggle_subscribe_selected(tab=t))
+                if signed_in:
+                    self._append_channel_bell_submenu(menu, item.channel_id, item.channel or item.title)
 
             dl_sub = wx.Menu()
             if t._marked_indices:
@@ -1599,10 +1629,25 @@ class MainFrame(wx.Frame):
                 self._add_menu_item(menu, _("ctx.related_music"), lambda: self._show_related_music(tab=t))
                 if not is_short:
                     self._add_menu_item(menu, _("ctx.ytm_radio"), lambda: self._open_ytm_radio_for_selected(tab=t))
+                self._add_menu_item(menu, _("ctx.ytm_open_artist"), lambda: self._open_ytm_artist_for_selected(tab=t))
+                self._add_menu_item(menu, _("ctx.ytm_open_album"), lambda: self._open_ytm_album_for_selected(tab=t))
             else:
                 self._add_menu_item(menu, _("ctx.view_comments"), self._view_comments)
                 self._add_menu_item(menu, _("ctx.view_subtitles"), self._view_subtitles)
+                if self._is_item_stream_for_chat(item, t):
+                    self._add_menu_item(
+                        menu,
+                        self._lbl_with_hk(_("ctx.open_live_chat"), "live_chat"),
+                        lambda: self._open_live_chat(item=item, tab=t),
+                    )
                 self._add_menu_item(menu, _("ctx.related_videos"), lambda: self._show_related_videos(tab=t))
+
+            if t._paging_source and t._paging_source.get("kind") == "channel_videos":
+                sort_sub = wx.Menu()
+                self._add_menu_item(sort_sub, _("ctx.channel_sort_latest"), lambda: self._switch_channel_videos_sort("latest", tab=t))
+                self._add_menu_item(sort_sub, _("ctx.channel_sort_popular"), lambda: self._switch_channel_videos_sort("popular", tab=t))
+                self._add_menu_item(sort_sub, _("ctx.channel_sort_oldest"), lambda: self._switch_channel_videos_sort("oldest", tab=t))
+                menu.AppendSubMenu(sort_sub, _("ctx.channel_sort"))
 
             if item.channel_url or item.channel_id:
                 ch_sub = wx.Menu()
@@ -1612,9 +1657,12 @@ class MainFrame(wx.Frame):
                     self._add_menu_item(ch_sub, _("ctx.open_channel_shorts"), lambda: self._open_selected_channel_shorts(tab=t))
                     self._add_menu_item(ch_sub, _("ctx.open_channel_podcasts"), lambda: self._open_selected_channel_podcasts(tab=t))
                     self._add_menu_item(ch_sub, _("ctx.open_channel_playlists"), lambda: self._open_selected_channel_playlists(tab=t))
+                    self._add_menu_item(ch_sub, _("ctx.open_channel_posts"), lambda: self._open_selected_channel_posts(tab=t))
                     self._add_menu_item(ch_sub, _("ctx.search_in_channel"), lambda: self._search_selected_channel(tab=t))
                 if item.channel_id:
                     self._add_menu_item(ch_sub, sub_lbl, lambda: self._toggle_subscribe_selected(tab=t))
+                    if signed_in:
+                        self._append_channel_bell_submenu(ch_sub, item.channel_id, item.channel)
                 menu.AppendSubMenu(ch_sub, _("ctx.group_channel"))
 
             cur_rating = self._video_ratings.get(item.video_id, "")
@@ -1694,7 +1742,11 @@ class MainFrame(wx.Frame):
                 limit=limit,
             )
         if kind == "channel_videos":
-            return self.yt.fetch_channel_videos_paged(str(src["target"]), start=start, limit=limit)
+            sort_mode = str(src.get("sort_mode") or "latest")
+            ac = self._get_ytm_auth_client()
+            return self.yt.fetch_channel_videos_sorted_paged(str(src["target"]), sort_mode=sort_mode, start=start, limit=limit, auth_client=ac)
+        if kind == "channel_posts":
+            return self.yt.fetch_channel_posts_paged(str(src["target"]), start=start, limit=limit, auth_client=self._get_ytm_auth_client())
         if kind == "channel_streams":
             return self.yt.fetch_channel_streams_paged(str(src["target"]), start=start, limit=limit)
         if kind == "channel_shorts":
@@ -1703,6 +1755,8 @@ class MainFrame(wx.Frame):
             return self.yt.fetch_channel_podcasts_paged(str(src["target"]), start=start, limit=limit)
         if kind == "channel_playlists":
             return self.yt.fetch_channel_playlists_paged(str(src["target"]), start=start, limit=limit)
+        if kind == "notifications":
+            return (self.auth.fetch_notifications(limit=limit or 50), False) if start == 1 else ([], False)
         if kind == "playlist":
             url = str(src["url"])
             items: list[VideoItem] = []
@@ -2090,6 +2144,45 @@ class MainFrame(wx.Frame):
         src = {"kind": "ytm_radio", "video_id": item.video_id, "title": item.title}
         self._run_ytm_source(src, _("msg.ytm_loading_radio", title=item.title))
 
+    def _open_ytm_artist_or_album(self, want_album: bool, tab: SearchListTab | None = None) -> None:
+        t = tab or self._active_tab
+        item = self._get_selected_item(tab=t) or self._current_item
+        if not item or item.item_type != "video" or not item.video_id:
+            speaker.say(_("msg.select_item"), category="actions")
+            return
+        direct_id = item.album_id if want_album else (item.artist_id or item.channel_id)
+        label = (item.album if want_album else item.channel) or item.title
+        if direct_id:
+            self._show_ytm_browse(direct_id, title=label or direct_id)
+            return
+        self.SetStatusText(_("main.status.searching", query=label))
+
+        def _worker() -> None:
+            try:
+                links = self.yt.resolve_ytm_track_links(item.video_id, auth_client=self._get_ytm_auth_client())
+                bid = str((links.get("album_id") if want_album else links.get("artist_id")) or "")
+                ttl = str((links.get("album_name") if want_album else links.get("artist_name")) or label or bid)
+                if not bid:
+                    key_err = "msg.ytm_no_album" if want_album else "msg.ytm_no_artist"
+                    wx.CallAfter(self._announce_status, _(key_err), "actions")
+                    return
+                if want_album:
+                    item.album_id = bid
+                    item.album = ttl
+                else:
+                    item.artist_id = bid
+                wx.CallAfter(self._show_ytm_browse, bid, ttl)
+            except Exception as exc:
+                wx.CallAfter(self._report_error, str(exc))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _open_ytm_artist_for_selected(self, tab: SearchListTab | None = None) -> None:
+        self._open_ytm_artist_or_album(want_album=False, tab=tab)
+
+    def _open_ytm_album_for_selected(self, tab: SearchListTab | None = None) -> None:
+        self._open_ytm_artist_or_album(want_album=True, tab=tab)
+
     def _show_favorites(self, tab_key: str | None = None) -> None:
         target_tab = self.tab_ytm if tab_key == "ytm" else (self.tab_yt if tab_key == "yt" else self._active_tab)
         self._switch_to_tab(target_tab, focus_search=False)
@@ -2301,6 +2394,103 @@ class MainFrame(wx.Frame):
     def _open_selected_channel_playlists(self, tab: SearchListTab | None = None) -> None:
         self._open_selected_channel_tab("channel_playlists", tab=tab)
 
+    def _open_selected_channel_posts(self, tab: SearchListTab | None = None) -> None:
+        self._open_selected_channel_tab("channel_posts", tab=tab)
+
+    def _switch_channel_videos_sort(self, sort_mode: str, tab: SearchListTab | None = None) -> None:
+        t = tab or self._active_tab
+        if not t._paging_source or t._paging_source.get("kind") != "channel_videos":
+            return
+        src = dict(t._paging_source)
+        src["sort_mode"] = sort_mode
+        limit = self._get_page_limit()
+        msg = _("main.status.loading_channel", channel=src.get("title") or src.get("target") or "")
+        self.SetStatusText(msg)
+        speaker.say(msg, category="search")
+
+        def _worker() -> None:
+            try:
+                items, has_more = self._fetch_source_page(src, start=1, limit=limit)
+                wx.CallAfter(self._set_results, items, True, True, 0, has_more, src, len(items) + 1, t)
+            except Exception as exc:
+                wx.CallAfter(self._report_error, str(exc))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _show_notifications(self) -> None:
+        self._load_auth_paged_feed("notifications")
+
+    def _append_channel_bell_submenu(self, menu: wx.Menu, channel_id: str, title: str) -> None:
+        bell_sub = wx.Menu()
+        self._add_menu_item(bell_sub, _("ctx.bell_all"), lambda: self._set_channel_bell(channel_id, title, "all"))
+        self._add_menu_item(bell_sub, _("ctx.bell_personalized"), lambda: self._set_channel_bell(channel_id, title, "personalized"))
+        self._add_menu_item(bell_sub, _("ctx.bell_none"), lambda: self._set_channel_bell(channel_id, title, "none"))
+        menu.AppendSubMenu(bell_sub, _("ctx.channel_bell"))
+
+    def _set_channel_bell(self, channel_id: str, title: str, mode: str) -> None:
+        if not channel_id or not self.auth.is_google_signed_in():
+            return
+
+        def _worker() -> None:
+            try:
+                self.auth.set_channel_notification_preference(channel_id, mode)
+                lbl = _({"all": "ctx.bell_all", "personalized": "ctx.bell_personalized", "none": "ctx.bell_none"}.get(mode, "ctx.bell_personalized"))
+                wx.CallAfter(self._announce_status, _("msg.bell_updated", channel=title or channel_id, mode=lbl), "actions")
+            except Exception as exc:
+                wx.CallAfter(self._report_error, str(exc))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    @staticmethod
+    def _is_item_stream_for_chat(item: VideoItem, tab: SearchListTab | None = None) -> bool:
+        if not item or item.item_type != "video":
+            return False
+        if item.is_live or (item.duration_str or "").strip().upper() == "LIVE":
+            return True
+        if "/live/" in (item.url or "").lower():
+            return True
+        src = tab._paging_source if tab else None
+        if isinstance(src, dict):
+            kind = str(src.get("kind") or "")
+            if kind in ("live_feed", "channel_streams"):
+                return True
+            if kind == "search" and str(src.get("search_type") or "") == "live":
+                return True
+        return False
+
+    def _open_community_post(self, item: VideoItem) -> None:
+        if not item or not item.community_post:
+            return
+        with CommunityPostDialog(
+            self,
+            item.community_post,
+            on_open_video=self._open_attached_post_video,
+        ) as dlg:
+            dlg.ShowModal()
+
+    def _open_attached_post_video(self, video_id: str, title: str) -> None:
+        if not video_id:
+            return
+        vi = VideoItem(
+            video_id=video_id,
+            title=title or video_id,
+            url=f"https://www.youtube.com/watch?v={video_id}",
+            item_type="video",
+        )
+        self._played_ids = {video_id}
+        self._play_video_item(vi, audio_only=None, tab=self.tab_yt)
+
+    def _open_live_chat(self, item: VideoItem | None = None, tab: SearchListTab | None = None) -> None:
+        t = tab or self._active_tab
+        target = item or self._current_item or self._get_selected_item(tab=t)
+        if not target or target.item_type != "video" or not target.url:
+            speaker.say(_("msg.select_item"), category="actions")
+            return
+        if self._live_chat_dialog is None or not self._live_chat_dialog:
+            self._live_chat_dialog = LiveChatDialog(self, self.yt, self.config, auth=self.auth, player=self.player)
+        self._live_chat_dialog.sync_from_config()
+        self._live_chat_dialog.open_stream(target.url, target.title)
+
     def _toggle_subscribe_selected(self, tab: SearchListTab | None = None) -> None:
         item = self._get_selected_item(tab=tab)
         if not item or not item.channel_id:
@@ -2331,6 +2521,9 @@ class MainFrame(wx.Frame):
             speaker.say(_("msg.select_item"), category="player")
             return
 
+        if item.community_post:
+            self._open_community_post(item)
+            return
         if item.item_type == "channel":
             self._open_selected_channel(tab=t)
             return
@@ -2713,7 +2906,12 @@ class MainFrame(wx.Frame):
             applied_spd = self.player.set_speed(target_spd)
             self.vol_lbl.SetLabel(f"Vol: {self.player.get_volume()}% | {applied_spd:.2f}x")
         self._current_chapters = []
+        self._sponsorblock_segments = []
+        self._sb_skipped_uuids.clear()
+        self._sb_last_skip_ts = 0.0
         threading.Thread(target=self._prefetch_chapters, args=(item.url, req_seq), daemon=True).start()
+        if bool(self.config.get("sponsorblock", "enabled", default=False)) and item.video_id and q_tab is self.tab_yt:
+            threading.Thread(target=self._prefetch_sponsorblock, args=(item.video_id, req_seq), daemon=True).start()
 
         self._current_item = item
         self._current_audio_only = use_audio_only
@@ -3344,6 +3542,53 @@ class MainFrame(wx.Frame):
         if time.time() - self._last_resume_save_ts >= 5.0:
             self._save_current_resume_pos()
 
+        # SponsorBlock auto-skip during playback (when explicitly enabled in Settings)
+        if (
+            self._sponsorblock_segments
+            and bool(self.config.get("sponsorblock", "enabled", default=False))
+            and (time.monotonic() - self._sb_last_skip_ts) >= 1.5
+        ):
+            for seg in self._sponsorblock_segments:
+                s_val = float(seg.get("start") or 0.0)
+                e_val = float(seg.get("end") or 0.0)
+                uid = str(seg.get("uuid") or f"{s_val:.1f}-{e_val:.1f}")
+                if uid in self._sb_skipped_uuids:
+                    continue
+                if s_val <= pos < e_val - 0.35:
+                    self._sb_skipped_uuids.add(uid)
+                    self._sb_last_skip_ts = time.monotonic()
+                    self.player.seek_absolute(e_val)
+                    if bool(self.config.get("sponsorblock", "announce_skip", default=False)):
+                        cat_key = f"settings.sb_cat.{seg.get('category', 'sponsor')}"
+                        cat_lbl = _(cat_key)
+                        speaker.say(_("msg.sb_skipped", category=cat_lbl), category="player")
+                    break
+
+    def _prefetch_sponsorblock(self, video_id: str, req_seq: int) -> None:
+        try:
+            segs = self.yt.fetch_sponsorblock_segments(video_id)
+        except Exception:
+            segs = []
+        if segs:
+            def _apply() -> None:
+                if self and req_seq == self._play_seq:
+                    self._sponsorblock_segments = segs
+            wx.CallAfter(_apply)
+
+    def _jump_to_timestamp_from_dialog(self, url: str, seconds: float) -> None:
+        from app.youtube_service import extract_video_id
+
+        target_vid = extract_video_id(url)
+        cur_vid = extract_video_id(self._current_item.url) if self._current_item else ""
+        if self.player.has_media() and self._current_item and ((target_vid and target_vid == cur_vid) or url == self._current_item.url):
+            new_pos = self.player.seek_absolute(seconds)
+            speaker.say(_("goto.jumped", pos=format_duration(new_pos if new_pos is not None else seconds)), category="player")
+            return
+        item = self._get_selected_item()
+        if not item or item.url != url:
+            item = VideoItem(video_id=target_vid or url, title=target_vid or url, url=url, item_type="video")
+        self._play_video_item(item, start_pos=seconds)
+
     # ------------------------------------------------------------------
     # Video Details, Comments, Rating, Downloads, Utilities
     # ------------------------------------------------------------------
@@ -3356,7 +3601,7 @@ class MainFrame(wx.Frame):
         if item.item_type != "video":
             self._announce_status(_("msg.video_only_action"))
             return
-        with DescriptionDialog(self, self.yt, item.url, item.title) as dlg:
+        with DescriptionDialog(self, self.yt, item.url, item.title, on_seek=self._jump_to_timestamp_from_dialog) as dlg:
             dlg.ShowModal()
 
     def _view_lyrics(self) -> None:
@@ -3378,7 +3623,7 @@ class MainFrame(wx.Frame):
         if item.item_type != "video":
             self._announce_status(_("msg.video_only_action"))
             return
-        with CommentsDialog(self, self.yt, item.url, item.title, auth=self.auth) as dlg:
+        with CommentsDialog(self, self.yt, item.url, item.title, auth=self.auth, on_seek=self._jump_to_timestamp_from_dialog) as dlg:
             dlg.ShowModal()
 
     def _view_subtitles(self) -> None:
@@ -3890,6 +4135,22 @@ class MainFrame(wx.Frame):
                 self.vol_lbl.SetLabel(f"Vol: {self.player.get_volume()}% | {self.player.get_speed():.2f}x")
                 self._apply_video_panel_visibility()
                 self._update_load_more_btn()
+                if getattr(self, "_live_chat_dialog", None):
+                    try:
+                        self._live_chat_dialog.sync_from_config()
+                    except Exception:
+                        pass
+                if (
+                    bool(self.config.get("sponsorblock", "enabled", default=False))
+                    and self._current_item
+                    and self._current_item.video_id
+                    and not self._sponsorblock_segments
+                ):
+                    threading.Thread(
+                        target=self._prefetch_sponsorblock,
+                        args=(self._current_item.video_id, self._play_seq),
+                        daemon=True,
+                    ).start()
                 set_active_theme_mode(str(self.config.get("theme", default="system") or "system"))
                 apply_theme(self)
                 if dlg.language_changed:
@@ -4386,6 +4647,13 @@ class MainFrame(wx.Frame):
                 self._tray_icon.Destroy()
             except Exception:
                 pass
+        if getattr(self, "_live_chat_dialog", None):
+            try:
+                self._live_chat_dialog.shutdown()
+                self._live_chat_dialog.Destroy()
+            except Exception:
+                pass
+            self._live_chat_dialog = None
         if getattr(self, "_tts_dub_dialog", None):
             try:
                 self._tts_dub_dialog._timer.Stop()

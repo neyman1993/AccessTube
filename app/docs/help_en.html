@@ -97,14 +97,28 @@
   </ul>
 
   <h2>7. YouTube Music Tab</h2>
-  <p>Use the <strong>YouTube Music</strong> top menu for Home Recommendations, Explore, Top Charts, Moods &amp; Genres, Liked Music, and Library. Context menus on music tracks include <strong>Description...</strong>, <strong>Song Lyrics...</strong>, <strong>Related Music</strong> (YTM Related tab), and <strong>Open Radio / Mix</strong>.</p>
+  <p>Use the <strong>YouTube Music</strong> top menu for Home Recommendations, Explore, Top Charts, Moods &amp; Genres, Liked Music, and Library. Context menus on music tracks include <strong>Description...</strong>, <strong>Song Lyrics...</strong>, <strong>Related Music</strong>, <strong>Open Radio / Mix</strong>, <strong>Open Artist</strong>, and <strong>Open Album</strong>.</p>
 
-  <h2>8. Updates, Crash Logs &amp; What's New in 2.1.0</h2>
+  <h2>8. Live Chat, Community Posts, Notifications, SponsorBlock &amp; Proxy</h2>
+  <ul>
+    <li><strong>Live Chat (<code>L</code>):</strong> open from the context menu in stream lists (<em>Live Streams</em>, a channel's <em>Streams</em> tab — including ended stream replays — or any <code>LIVE</code> video) or via <strong>Playback → Live Chat...</strong>.
+      <ul>
+        <li>Includes <em>Top Chat / All Messages</em> filtering (automatically remembered in the chat window), <strong>Pause Feed</strong> without jumping screen-reader focus, <strong>Speak incoming live chat messages aloud</strong> checkbox (off by default, also under <strong>Settings → Accessibility</strong>), and sending messages when signed in with Google.</li>
+        <li>Click <strong>Hide in Background</strong> to keep the chat running (and speaking if enabled) in the background; click <strong>Close Chat</strong> or press <strong><code>Esc</code></strong> / <code>Alt+F4</code> to stop background polling and speech completely.</li>
+      </ul>
+    </li>
+    <li><strong>Channel Community Posts, Sorting &amp; Notifications (Bell):</strong> open <strong>Community Posts</strong> (with polls and attached video playback) and change <strong>Channel Notifications</strong> (<em>All / Personalized / None</em>) from the Channel menu, switch channel video sorting (<em>Latest / Popular / Oldest</em>), and browse <strong>YouTube → Notifications</strong> when signed in with Google.</li>
+    <li><strong>Edit/Delete Comments &amp; Live Timestamps:</strong> edit or delete your own comments/replies, and jump directly to timestamps (e.g. <code>12:34</code>) detected inside descriptions and comments.</li>
+    <li><strong>SponsorBlock (<code>Settings → SponsorBlock</code>):</strong> dedicated tab (all checkboxes off by default) for skipping sponsor/intro/outro segments during playback and removing them during downloads.</li>
+    <li><strong>Network Proxy (<code>Settings → General</code>):</strong> optional <code>HTTP / HTTPS / SOCKS5</code> proxy with connectivity test used across YouTube, <code>yt-dlp</code>, <code>mpv</code>, YTM, and <code>Microsoft Neural</code> TTS.</li>
+  </ul>
+
+  <h2>9. Updates, Startup Compatibility &amp; What's New in 2.2.0</h2>
   <ul>
     <li>Manage <strong>AccessTube</strong>, <code>yt-dlp</code>, and companion engine updates (<code>yt-dlp-ejs</code>, <code>QuickJS</code>, <code>FFmpeg</code>, <code>libmpv</code>) under <strong>Settings → Updates &amp; Components</strong>.</li>
-    <li>Companion engine downloads (including <code>BCJ2</code>-compressed <code>libmpv</code> archives) stage and unpack cleanly inside <code>bin/</code> without touching <code>%TEMP%</code>, removing temporary files afterward.</li>
-    <li>If a fatal startup issue occurs, diagnostic details are automatically written to <code>error.log</code>.</li>
+    <li>Companion engine downloads stage and unpack cleanly inside <code>bin/</code> without touching <code>%TEMP%</code>.</li>
+    <li>Includes an official signed fallback <strong><code>vulkan-1.dll</code></strong> (in <code>bin/deps/</code>, LunarG / Khronos) so AccessTube starts out of the box even on Windows PCs without Vulkan GPU drivers (systems with native drivers still use Windows' system file). Startup errors identify any missing DLL in <code>error.log</code>, and TTS voiceover clearly reports when a video has no subtitles.</li>
   </ul>
-  <p><strong>What's new in 2.1.0:</strong> Experimental TTS Subtitle Voiceover (12 Neural multilingual voices + 64-bit &amp; 32-bit SAPI5 / OneCore, lockstep start, pitch-preserving speedup, unhurried finish-reading mode after video end, 2 hotkeys <code>F8</code>/<code>Shift+F8</code>), <code>Ctrl+Space</code> multi-select in all search lists, bundled <code>yt-dlp 2026.12.12</code>, <code>Ctrl+M</code> tray toggle, portable Firefox <code>Data</code> folder support, and <code>0%</code> volume clamping.</p>
+  <p><strong>What's new in 2.2.0:</strong> bundled official <code>vulkan-1.dll</code> fallback + missing-DLL diagnostics, accessible <strong>Live Chat (<code>L</code>)</strong> with <em>Hide in Background</em> vs. <em>Close Chat / <code>Esc</code></em>, <strong>Community Posts</strong> &amp; channel sorting, <strong>Notifications (Bell)</strong>, <strong>SponsorBlock</strong> tab (all off by default), <strong>Proxy</strong> support, YTM <strong>Open Artist / Open Album</strong>, own-comment editing/deletion, live timestamps, and clear TTS messaging on videos without subtitles.</p>
 </body>
 </html>
