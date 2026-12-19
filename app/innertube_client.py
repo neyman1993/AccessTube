@@ -3,11 +3,13 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import http.cookiejar
+import http.cookies
 import json
 import os
 import re
 import socket
 import subprocess
+import threading
 import time
 import urllib.request
 from pathlib import Path
@@ -212,6 +214,76 @@ class BrowserLoginError(RuntimeError):
         self.detail = detail
         self.browser = browser
         super().__init__(detail or code)
+
+
+class SessionExpiredError(RuntimeError):
+    """Raised when saved Google/YouTube cookies have expired or server treats session as guest."""
+
+
+_SESSION_LOCK = threading.RLock()
+
+
+def _parse_cookie_header(header: str) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for part in str(header or "").split(";"):
+        chunk = part.strip()
+        if not chunk or "=" not in chunk:
+            continue
+        k, v = chunk.split("=", 1)
+        name = k.strip()
+        val = v.strip()
+        if name and val:
+            out[name] = val
+    return out
+
+
+def _serialize_cookie_header(by_name: dict[str, str]) -> str:
+    return "; ".join(f"{k}={v}" for k, v in by_name.items() if k and v)
+
+
+def _response_logged_in_state(data: Any) -> bool | None:
+    """Return True if InnerTube responseContext confirms logged-in user, False if logged out, else None."""
+    if not isinstance(data, dict):
+        return None
+    rc = data.get("responseContext")
+    if not isinstance(rc, dict):
+        return None
+    for svc in rc.get("serviceTrackingParams") or []:
+        if not isinstance(svc, dict):
+            continue
+        for param in svc.get("params") or []:
+            if not isinstance(param, dict):
+                continue
+            key = str(param.get("key") or "")
+            if key in ("logged_in", "yt_li"):
+                val = str(param.get("value") or "").strip()
+                if val == "1":
+                    return True
+                if val == "0":
+                    return False
+    return None
+
+
+def _ytm_library_has_sections(data: Any) -> bool:
+    """Return True if a WEB_REMIX library response contains expected library sections/items."""
+    if not isinstance(data, dict):
+        return False
+    section_ids = {"FEmusic_liked_playlists", "FEmusic_liked_videos", "FEmusic_library_corpus_artists", "FEmusic_library_corpus_track_artists"}
+    for node in _iter_dicts(data):
+        if any(
+            k in node
+            for k in (
+                "musicResponsiveListItemRenderer",
+                "musicTwoRowItemRenderer",
+                "musicShelfRenderer",
+                "musicCarouselShelfRenderer",
+                "gridRenderer",
+            )
+        ):
+            return True
+        if str(node.get("browseId") or "") in section_ids:
+            return True
+    return False
 
 
 def interactive_browser_login(
@@ -419,10 +491,19 @@ def load_cookies_txt_as_list(path: Path) -> list[dict[str, Any]]:
 class InnerTubeAuthClient:
     """Authenticated YouTube InnerTube client using browser session cookies + SAPISIDHASH."""
 
-    def __init__(self, cookie_header: str = "", sapisid: str = "", account_label: str = "") -> None:
+    _SESSION_CACHE: dict[str, tuple[int, "InnerTubeAuthClient"]] = {}
+
+    def __init__(
+        self,
+        cookie_header: str = "",
+        sapisid: str = "",
+        account_label: str = "",
+        session_state: str = "saved",
+    ) -> None:
         self.cookie_header = cookie_header
         self.sapisid = sapisid
         self.account_label = account_label
+        self.session_state = session_state if cookie_header and sapisid else "disconnected"
         self._api_key = ""
         self._client_version = "2.20251101.00.00"
         self._visitor_data = ""
@@ -430,62 +511,215 @@ class InnerTubeAuthClient:
     @classmethod
     def from_cookies_list(cls, cookies: list[dict[str, Any]], label: str = "") -> "InnerTubeAuthClient":
         hdr, sapisid = _extract_yt_cookies_header(cookies)
-        return cls(cookie_header=hdr, sapisid=sapisid, account_label=label)
+        return cls(cookie_header=hdr, sapisid=sapisid, account_label=label, session_state="saved")
 
     @classmethod
     def load_saved(cls) -> "InnerTubeAuthClient | None":
-        if INNERTUBE_SESSION_FILE.is_file():
-            try:
-                data = json.loads(INNERTUBE_SESSION_FILE.read_text(encoding="utf-8"))
-                if data.get("cookie_header") and data.get("sapisid"):
-                    return cls(
-                        cookie_header=str(data["cookie_header"]),
-                        sapisid=str(data["sapisid"]),
-                        account_label=str(data.get("account_label") or "Google / YouTube"),
-                    )
-            except Exception:
-                pass
-        if COOKIES_TXT_FILE.is_file():
-            try:
-                cookies = load_cookies_txt_as_list(COOKIES_TXT_FILE)
-                client = cls.from_cookies_list(cookies)
-                if client.is_valid():
-                    return client
-            except Exception:
-                pass
-        return None
+        with _SESSION_LOCK:
+            if INNERTUBE_SESSION_FILE.is_file():
+                try:
+                    cache_key = str(INNERTUBE_SESSION_FILE.resolve())
+                    mtime_ns = INNERTUBE_SESSION_FILE.stat().st_mtime_ns
+                    cached = cls._SESSION_CACHE.get(cache_key)
+                    if cached and cached[0] == mtime_ns and cached[1].is_valid():
+                        return cached[1]
+                    data = json.loads(INNERTUBE_SESSION_FILE.read_text(encoding="utf-8"))
+                    if data.get("cookie_header") and data.get("sapisid"):
+                        client = cls(
+                            cookie_header=str(data["cookie_header"]),
+                            sapisid=str(data["sapisid"]),
+                            account_label=str(data.get("account_label") or "Google / YouTube"),
+                            session_state="saved",
+                        )
+                        cls._SESSION_CACHE[cache_key] = (mtime_ns, client)
+                        return client
+                except Exception:
+                    pass
+            if COOKIES_TXT_FILE.is_file():
+                try:
+                    cookies = load_cookies_txt_as_list(COOKIES_TXT_FILE)
+                    client = cls.from_cookies_list(cookies)
+                    if client.is_valid():
+                        return client
+                except Exception:
+                    pass
+            return None
 
     def is_valid(self) -> bool:
         return bool(self.cookie_header and self.sapisid)
 
     def save_session(self, label: str = "", cookies_list: list[dict[str, Any]] | None = None) -> None:
-        if label:
-            self.account_label = label
-        INNERTUBE_SESSION_FILE.parent.mkdir(parents=True, exist_ok=True)
-        INNERTUBE_SESSION_FILE.write_text(
-            json.dumps(
-                {
-                    "account_label": self.account_label,
-                    "sapisid": self.sapisid,
-                    "cookie_header": self.cookie_header,
-                },
-                ensure_ascii=False,
-                indent=2,
-            ),
-            encoding="utf-8",
-        )
-        if cookies_list:
-            write_netscape_cookies(cookies_list, COOKIES_TXT_FILE)
+        with _SESSION_LOCK:
+            if label:
+                self.account_label = label
+            INNERTUBE_SESSION_FILE.parent.mkdir(parents=True, exist_ok=True)
+            INNERTUBE_SESSION_FILE.write_text(
+                json.dumps(
+                    {
+                        "account_label": self.account_label,
+                        "sapisid": self.sapisid,
+                        "cookie_header": self.cookie_header,
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+            try:
+                cache_key = str(INNERTUBE_SESSION_FILE.resolve())
+                mtime_ns = INNERTUBE_SESSION_FILE.stat().st_mtime_ns
+                self._SESSION_CACHE[cache_key] = (mtime_ns, self)
+            except Exception:
+                pass
+            if cookies_list:
+                write_netscape_cookies(cookies_list, COOKIES_TXT_FILE)
 
     @staticmethod
     def clear_session() -> None:
-        if INNERTUBE_SESSION_FILE.is_file():
-            INNERTUBE_SESSION_FILE.unlink()
+        with _SESSION_LOCK:
+            try:
+                InnerTubeAuthClient._SESSION_CACHE.pop(str(INNERTUBE_SESSION_FILE.resolve()), None)
+            except Exception:
+                InnerTubeAuthClient._SESSION_CACHE.clear()
+            if INNERTUBE_SESSION_FILE.is_file():
+                INNERTUBE_SESSION_FILE.unlink()
 
     def _sapisid_hash(self, origin: str = "https://www.youtube.com") -> str:
         ts = int(time.time())
-        digest = hashlib.sha1(f"{ts} {self.sapisid} {origin}".encode("utf-8")).hexdigest()
-        return f"SAPISIDHASH {ts}_{digest}"
+        by_name = _parse_cookie_header(self.cookie_header)
+        base_sid = by_name.get("SAPISID") or self.sapisid
+        parts: list[str] = []
+        if base_sid:
+            digest = hashlib.sha1(f"{ts} {base_sid} {origin}".encode("utf-8")).hexdigest()
+            parts.append(f"SAPISIDHASH {ts}_{digest}")
+        s1 = by_name.get("__Secure-1PAPISID") or ""
+        if s1:
+            d1 = hashlib.sha1(f"{ts} {s1} {origin}".encode("utf-8")).hexdigest()
+            parts.append(f"SAPISID1PHASH {ts}_{d1}")
+        s3 = by_name.get("__Secure-3PAPISID") or ""
+        if s3:
+            d3 = hashlib.sha1(f"{ts} {s3} {origin}".encode("utf-8")).hexdigest()
+            parts.append(f"SAPISID3PHASH {ts}_{d3}")
+        return " ".join(parts)
+
+    def get_auth_headers(self, origin: str = "https://www.youtube.com") -> dict[str, str]:
+        with _SESSION_LOCK:
+            return {
+                "User-Agent": DEFAULT_UA,
+                "Origin": origin,
+                "X-Origin": origin,
+                "X-Goog-AuthUser": "0",
+                "Authorization": self._sapisid_hash(origin),
+                "Cookie": self.cookie_header,
+            }
+
+    def update_cookies_from_response(self, resp: Any) -> list[str]:
+        """Merge rotating cookies (SIDCC, __Secure-1PSIDCC, __Secure-3PSIDCC, etc.) from an HTTP response."""
+        if resp is None:
+            return []
+        incoming: list[tuple[str, str, str, int, bool]] = []
+        jar = getattr(resp, "cookies", None)
+        if jar is not None:
+            try:
+                for item in jar:
+                    if hasattr(item, "name") and hasattr(item, "value"):
+                        dom = str(getattr(item, "domain", "") or "")
+                        exp = getattr(item, "expires", 0) or 0
+                        sec = bool(getattr(item, "secure", False))
+                        incoming.append((str(item.name), str(item.value), dom, int(exp or 0), sec))
+                if not incoming and hasattr(jar, "items"):
+                    for k, v in jar.items():
+                        incoming.append((str(k), str(v), "", 0, str(k).startswith("__Secure-")))
+            except Exception:
+                pass
+
+        # Fallback: parse Set-Cookie headers when mock/raw response didn't populate resp.cookies
+        if not incoming:
+            raw_hdrs: list[str] = []
+            raw_obj = getattr(resp, "raw", None)
+            raw_map = getattr(raw_obj, "headers", None)
+            if raw_map is not None and hasattr(raw_map, "getlist"):
+                raw_hdrs.extend(str(h) for h in raw_map.getlist("Set-Cookie") if h)
+            else:
+                hdrs = getattr(resp, "headers", None)
+                if isinstance(hdrs, dict) or hasattr(hdrs, "get"):
+                    sc = hdrs.get("Set-Cookie") or hdrs.get("set-cookie")
+                    if sc:
+                        raw_hdrs.append(str(sc))
+            for raw_sc in raw_hdrs:
+                parsed = http.cookies.SimpleCookie()
+                try:
+                    parsed.load(raw_sc)
+                except Exception:
+                    continue
+                for name, morsel in parsed.items():
+                    dom = str(morsel.get("domain") or "")
+                    sec = bool(morsel.get("secure")) or name.startswith("__Secure-")
+                    exp = 0
+                    ma = str(morsel.get("max-age") or "").strip()
+                    if ma.isdigit() and int(ma) > 0:
+                        exp = int(time.time()) + int(ma)
+                    incoming.append((str(name), str(morsel.value), dom, exp, sec))
+
+        if not incoming:
+            return []
+
+        changed: list[str] = []
+        updated_meta: dict[str, tuple[str, int, bool, str]] = {}
+        with _SESSION_LOCK:
+            by_name = _parse_cookie_header(self.cookie_header)
+            for name, val, dom, exp, sec in incoming:
+                if not name or not val or val.lower() == "deleted":
+                    continue
+                dom_low = dom.lower()
+                if dom_low and ("youtube.com" not in dom_low and "google.com" not in dom_low):
+                    continue
+                if by_name.get(name) != val:
+                    by_name[name] = val
+                    changed.append(name)
+                    updated_meta[name] = (dom or ".youtube.com", exp, sec, val)
+
+            if not changed:
+                return []
+
+            self.cookie_header = _serialize_cookie_header(by_name)
+            new_sapisid = by_name.get("SAPISID") or by_name.get("__Secure-3PAPISID") or by_name.get("__Secure-1PAPISID")
+            if new_sapisid:
+                self.sapisid = new_sapisid
+
+            if INNERTUBE_SESSION_FILE.is_file():
+                self.save_session()
+
+            if COOKIES_TXT_FILE.is_file():
+                try:
+                    existing_list = load_cookies_txt_as_list(COOKIES_TXT_FILE)
+                    by_idx: dict[str, list[int]] = {}
+                    for i, c in enumerate(existing_list):
+                        by_idx.setdefault(str(c.get("name") or ""), []).append(i)
+                    fallback_exp = int(time.time()) + 30 * 86400
+                    for cname, (cdom, cexp, csec, cval) in updated_meta.items():
+                        exp_use = cexp if cexp > 0 else fallback_exp
+                        if cname in by_idx:
+                            for idx in by_idx[cname]:
+                                existing_list[idx]["value"] = cval
+                                if cexp > 0:
+                                    existing_list[idx]["expires"] = cexp
+                        else:
+                            existing_list.append(
+                                {
+                                    "domain": cdom if cdom.startswith(".") else f".{cdom.lstrip('.')}",
+                                    "path": "/",
+                                    "secure": bool(csec or cname.startswith("__Secure-")),
+                                    "expires": exp_use,
+                                    "name": cname,
+                                    "value": cval,
+                                }
+                            )
+                    write_netscape_cookies(existing_list, COOKIES_TXT_FILE)
+                except Exception:
+                    pass
+
+        return changed
 
     def _ensure_ytcfg(self) -> None:
         if self._api_key:
@@ -499,6 +733,7 @@ class InnerTubeAuthClient:
             },
             timeout=15,
         )
+        self.update_cookies_from_response(resp)
         resp.raise_for_status()
         html = resp.text
         m_key = re.search(r'"INNERTUBE_API_KEY":"([^"]+)"', html)
@@ -528,13 +763,8 @@ class InnerTubeAuthClient:
             **body,
         }
         headers = {
-            "User-Agent": DEFAULT_UA,
             "Content-Type": "application/json",
-            "Origin": origin,
-            "X-Origin": origin,
-            "X-Goog-AuthUser": "0",
-            "Authorization": self._sapisid_hash(origin),
-            "Cookie": self.cookie_header,
+            **self.get_auth_headers(origin),
         }
         if self._visitor_data:
             headers["X-Goog-Visitor-Id"] = self._visitor_data
@@ -544,8 +774,81 @@ class InnerTubeAuthClient:
             json=payload,
             timeout=20,
         )
+        self.update_cookies_from_response(resp)
+        if getattr(resp, "status_code", 200) in (401, 403):
+            self.session_state = "expired"
+            raise SessionExpiredError("Google/YouTube session expired.")
         resp.raise_for_status()
-        return resp.json()
+        data = resp.json()
+        li = _response_logged_in_state(data)
+        if li is False:
+            self.session_state = "expired"
+        elif li is True and self.session_state == "saved":
+            self.session_state = "verified"
+        return data
+
+    def verify_session(self) -> str:
+        """Perform one lightweight WEB_REMIX account check to distinguish 'verified', 'expired', or 'saved'."""
+        if not self.is_valid():
+            self.session_state = "disconnected"
+            return self.session_state
+        origin = "https://music.youtube.com"
+        payload = {
+            "context": {
+                "client": {
+                    "clientName": "WEB_REMIX",
+                    "clientVersion": "1.20241127.01.00",
+                    "hl": "en",
+                }
+            },
+            "deviceTheme": "DEVICE_THEME_SUPPORTED",
+        }
+        headers = {
+            "Content-Type": "application/json",
+            **self.get_auth_headers(origin),
+        }
+        try:
+            resp = requests.post(
+                "https://music.youtube.com/youtubei/v1/account/account_menu",
+                headers=headers,
+                json=payload,
+                timeout=10,
+            )
+            self.update_cookies_from_response(resp)
+            if getattr(resp, "status_code", 200) in (401, 403):
+                self.session_state = "expired"
+                return self.session_state
+            if getattr(resp, "status_code", 200) >= 500:
+                return self.session_state if self.session_state != "expired" else "saved"
+            resp.raise_for_status()
+            data = resp.json()
+        except requests.RequestException:
+            # Keep 'saved' when offline/timeout — do not claim expiration on transient network loss.
+            if self.session_state not in ("verified", "expired"):
+                self.session_state = "saved"
+            return self.session_state
+        except Exception:
+            if self.session_state not in ("verified", "expired"):
+                self.session_state = "saved"
+            return self.session_state
+
+        li = _response_logged_in_state(data)
+        name = _find_first_text(data, "accountName")
+        handle = _find_first_text(data, "channelHandle")
+        has_acct_header = any("activeAccountHeaderRenderer" in d for d in _iter_dicts(data))
+        if li is True or name or handle or has_acct_header:
+            new_label = f"{name} ({handle})" if (name and handle) else (name or handle)
+            if new_label and (not self.account_label or self.account_label.startswith("Google")):
+                self.account_label = new_label
+                try:
+                    self.save_session()
+                except Exception:
+                    pass
+            self.session_state = "verified"
+            return self.session_state
+
+        self.session_state = "expired"
+        return self.session_state
 
     def fetch_account_name(self) -> str:
         try:
@@ -553,8 +856,12 @@ class InnerTubeAuthClient:
             name = _find_first_text(data, "accountName")
             handle = _find_first_text(data, "channelHandle")
             if name and handle:
+                self.session_state = "verified"
                 return f"{name} ({handle})"
-            return name or handle or ""
+            if name or handle:
+                self.session_state = "verified"
+                return name or handle
+            return ""
         except Exception:
             return ""
 
@@ -638,6 +945,12 @@ class InnerTubeAuthClient:
         seen_tokens: set[str] = set()
 
         data = self._post("browse", {"browseId": browse_id})
+        if (
+            browse_id in ("VLLM", "VLWL", "FEsubscriptions", "FEhistory", "FElibrary", "FEplaylist_aggregation")
+            and _response_logged_in_state(data) is False
+        ):
+            self.session_state = "expired"
+            raise SessionExpiredError("Google/YouTube session expired.")
         queue: list[str] = []
         while True:
             page_items = _extract_videos_from_browse(data, limit=target_total - len(items))

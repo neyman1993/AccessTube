@@ -875,5 +875,20 @@
   "settings.proxy_test_ok": "Proxy connection succeeded ({info}).",
   "settings.proxy_test_err": "Proxy test failed: {error}",
   "live_chat.hide_bg_btn": "Ocultar en segundo plano",
-  "live_chat.close_btn": "Cerrar chat"
+  "live_chat.close_btn": "Cerrar chat",
+  "settings.tab.network": "Red y Proxy",
+  "settings.net_hint": "Opciones de red para VPN (como WireGuard / PORTAL WG) o proxy. Todas las casillas están desmarcadas por defecto.",
+  "settings.net_box": "Compatibilidad de red (VPN y tiempos de espera)",
+  "settings.net_force_ipv4": "Forzar conexiones IPv4 (ayuda si la VPN o IPv6 corta la conexión)",
+  "settings.net_resilient_retries": "Mayor tolerancia en reproducción y descargas (tiempos ampliados y reconexión automática)",
+  "settings.net_use_system_proxy": "Usar el proxy del sistema Windows (cuando el proxy manual esté desactivado)",
+  "settings.proxy_need_config": "Active el proxy manual e indique un host o marque «Usar el proxy del sistema Windows» (asegúrese de que esté configurado en el sistema).",
+  "account.google_relogin": "Volver a iniciar sesión",
+  "account.google_status_verified": "Estado: Inicio de sesión verificado ({info})",
+  "account.google_status_saved": "Estado: Cuenta guardada ({info}) — sesión aún sin verificar",
+  "account.google_status_expired": "Estado: Sesión caducada, requiere volver a iniciar sesión ({info})",
+  "account.msg_session_expired": "La sesión de Google/YouTube ha caducado; inicie sesión de nuevo (Cuenta y suscripciones → Volver a iniciar sesión).",
+  "msg.session_expired_short": "Sesión caducada, vuelva a iniciar sesión.",
+  "msg.ytm_library_expired_prompt": "No se recibieron secciones de la biblioteca de YouTube Music: la sesión caducó o el servidor responde como invitado.\n\n¿Abrir Cuenta y suscripciones para pulsar «Volver a iniciar sesión»?",
+  "msg.ytm_library_no_sections": "El servidor no devolvió secciones de la biblioteca de YouTube Music. Es posible que esté vacía o que deba renovar la sesión (Cuenta y suscripciones → Volver a iniciar sesión)."
 }

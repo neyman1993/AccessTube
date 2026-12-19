@@ -13,6 +13,19 @@
   <h1>Yenilikler (Tüm Sürümler) — AccessTube</h1>
   <p>Geliştirici: <strong>Neyman Agayev</strong> (<a href="mailto:neyman.agayev@gmail.com">neyman.agayev@gmail.com</a>)</p>
 
+  <h2>Sürüm 2.3.0 — AccessTube</h2>
+  <ul>
+    <li><strong>Akıllı Google / YouTube Music Oturum Kontrolü ve Çerez Yenileme:</strong>
+      <ul>
+        <li><strong>Dönen çerezlerin otomatik güncellenmesi:</strong> normal YouTube ve YouTube Music istekleri sırasında sunucudan gelen güncel <code>SIDCC</code>, <code>__Secure-1PSIDCC</code> ve <code>__Secure-3PSIDCC</code> değerleri kaydedilen oturuma ve <code>cookies.txt</code> dosyasına otomatik olarak işlenir, böylece oturum ömrü uzar.</li>
+        <li><strong>Gerçek oturum durumu:</strong> açılışta ve hesap penceresinde tek bir hafif doğrulama isteğiyle <em>"Hesap kaydedildi (henüz doğrulanmadı)"</em>, <em>"Giriş doğrulandı"</em> ve <em>"Oturum süresi doldu, yeniden giriş gerekiyor"</em> durumları ayrıştırılır.</li>
+        <li><strong>YouTube Music kitaplığı için açık bildirim:</strong> sunucu kitaplık bölümlerini döndürmezse sessizce boş liste göstermek yerine bunun oturum veya boş kitaplıktan kaynaklandığını sözlü ve iletişim kutusuyla bildirir.</li>
+        <li><strong>Erişilebilir "Yeniden giriş yap" düğmesi:</strong> klavye ve ekran okuyucuyla hemen bulunabilmesi için <strong>Hesap ve Abonelikler</strong> penceresinde hesap durumunun hemen yanına yerleştirildi.</li>
+      </ul>
+    </li>
+    <li><strong>Ayrı Ağ ve Proxy Sekmesi (<code>Ayarlar → Ağ ve Proxy</code>):</strong> proxy ayarları kendi sekmesine taşındı (tüm kutular varsayılan olarak kapalıdır). VPN (WireGuard / <code>PORTAL WG</code>) için zorunlu <code>IPv4</code>, artırılmış zaman aşımı ve yeniden bağlanma, Windows sistem proxy'si ve testli el ile <code>HTTP / HTTPS / SOCKS5</code> proxy eklendi.</li>
+  </ul>
+
   <h2>Sürüm 2.2.0 — AccessTube</h2>
   <ul>
     <li><strong>Tüm Windows Bilgisayarlarda Sorunsuz Açılış (Dahili Resmi <code>vulkan-1.dll</code>):</strong>
@@ -27,7 +40,7 @@
     <li><strong>SponsorBlock (Ayarlarda Ayrı Sekme):</strong> oynatmada atlama, indirirken kesme ve kategori seçimi içeren ayrı <strong>SponsorBlock</strong> sekmesi eklendi (tüm seçenekler varsayılan olarak kapalıdır).</li>
     <li><strong>YouTube Music — Sanatçı ve Albüm Geçişi:</strong> YTM parça bağlam menüsüne doğrudan <strong>Sanatçıyı Aç</strong> ve <strong>Albümü Aç</strong> eklendi.</li>
     <li><strong>Kendi Yorumlarını Düzenleme / Silme ve Canlı Zaman Damgaları:</strong> kendi yorum ve yanıtlarınızı düzenleyip silebilir, video açıklaması ve yorumlardaki zaman damgalarına (<code>12:34</code>) doğrudan atlayabilirsiniz.</li>
-    <li><strong>Ağ Proxy Desteği (HTTP / HTTPS / SOCKS5):</strong> <strong>Ayarlar → Genel</strong> altında bağlantı testli proxy yapılandırması eklendi (YouTube, <code>yt-dlp</code>, <code>mpv</code>, YTM ve <code>Microsoft Neural</code> TTS ile uyumlu).</li>
+    <li><strong>Ağ Proxy Desteği (HTTP / HTTPS / SOCKS5):</strong> bağlantı testli proxy yapılandırması eklendi (YouTube, <code>yt-dlp</code>, <code>mpv</code>, YTM ve <code>Microsoft Neural</code> TTS ile uyumlu).</li>
     <li><strong>TTS Altyazı Eksikliği Düzeltmesi:</strong> altyazısız videolarda oluşan <code>not enough values to unpack (expected 3, got 0)</code> hatası giderildi — artık altyazı bulunmadığı için sesli çeviri yapılamadığı açıkça bildirilir.</li>
   </ul>
 

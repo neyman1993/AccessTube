@@ -29,6 +29,7 @@ from app.hotkeys import (
     shortcut_to_win32,
 )
 from app.i18n import _, i18n, localize_relative_time
+from app.innertube_client import SessionExpiredError
 from app.paths import APP_DIR, DOCS_DIR
 from app.player import MpvPlayer
 from app.theme import apply_theme, set_active_theme_mode
@@ -1880,10 +1881,21 @@ class MainFrame(wx.Frame):
             try:
                 new_items, has_more = self._fetch_source_page(src, start=start, limit=page_size)
                 wx.CallAfter(self._on_load_more_done, seq, new_items, has_more, start + len(new_items), None, t)
+            except SessionExpiredError as exc:
+                wx.CallAfter(self._on_load_more_session_expired, seq, str(exc), t)
             except Exception as exc:
                 wx.CallAfter(self._on_load_more_done, seq, [], False, start, str(exc), t)
 
         threading.Thread(target=_worker, daemon=True).start()
+
+    def _on_load_more_session_expired(self, seq: int, detail: str, tab: SearchListTab | None = None) -> None:
+        t = tab or self._active_tab
+        if not self or seq != t._paging_seq:
+            return
+        t._auto_loading_more = False
+        t._autoplay_after_load = False
+        self._update_load_more_btn(tab=t)
+        self._handle_session_expired(detail)
 
     def _on_load_more_done(
         self,
@@ -2046,6 +2058,8 @@ class MainFrame(wx.Frame):
             try:
                 items = self.auth.fetch_google_playlists()
                 wx.CallAfter(self._set_results, items, True, True, 0, False, {"kind": "my_playlists"}, None, self.tab_yt)
+            except SessionExpiredError as exc:
+                wx.CallAfter(self._handle_session_expired, str(exc))
             except Exception as exc:
                 wx.CallAfter(self._report_error, str(exc))
 
@@ -2064,6 +2078,8 @@ class MainFrame(wx.Frame):
             try:
                 items, has_more = self._fetch_source_page(src, start=1, limit=limit)
                 wx.CallAfter(self._on_liked_loaded, items, has_more, src)
+            except SessionExpiredError as exc:
+                wx.CallAfter(self._handle_session_expired, str(exc))
             except Exception as exc:
                 wx.CallAfter(self._report_error, str(exc))
 
@@ -2083,6 +2099,43 @@ class MainFrame(wx.Frame):
             pass
         return None
 
+    def _on_startup_session_expired(self) -> None:
+        if not self or self.IsBeingDeleted():
+            return
+        self._announce_status(_("account.msg_session_expired"), category="actions")
+
+    def _handle_session_expired(self, detail: str = "") -> None:
+        if not self or self.IsBeingDeleted():
+            return
+        short_msg = _("msg.session_expired_short")
+        prompt_msg = _("msg.ytm_library_expired_prompt")
+        self.SetStatusText(short_msg)
+        speaker.say(prompt_msg, category="actions")
+        ans = wx.MessageBox(prompt_msg, _("account.title"), wx.YES_NO | wx.ICON_WARNING, self)
+        if ans == wx.YES:
+            self._open_account_dialog()
+
+    def _on_ytm_library_empty(self, src: dict[str, Any]) -> None:
+        if not self or self.IsBeingDeleted():
+            return
+        if self.auth.get_google_session_state() == "expired":
+            self._handle_session_expired()
+            return
+        msg = _("msg.ytm_library_no_sections")
+        self.SetStatusText(msg)
+        speaker.say(msg, category="actions")
+        wx.MessageBox(msg, _("app.title"), wx.OK | wx.ICON_INFORMATION, self)
+
+    @staticmethod
+    def _is_ytm_personal_source(src: dict[str, Any]) -> bool:
+        kind = str(src.get("kind") or "")
+        if kind == "ytm_liked":
+            return True
+        if kind == "ytm_browse":
+            bid = str(src.get("browse_id") or "")
+            return bid.startswith(("FEmusic_library", "FEmusic_liked"))
+        return False
+
     def _run_ytm_source(self, src: dict[str, Any], status_msg: str) -> None:
         self._switch_to_tab(self.tab_ytm, focus_search=False)
         self.SetStatusText(status_msg)
@@ -2092,7 +2145,12 @@ class MainFrame(wx.Frame):
         def _worker() -> None:
             try:
                 items, has_more = self._fetch_source_page(src, start=1, limit=limit)
+                if not items and self._is_ytm_personal_source(src):
+                    wx.CallAfter(self._on_ytm_library_empty, src)
+                    return
                 wx.CallAfter(self._set_results, items, True, True, 0, has_more, src, len(items) + 1, self.tab_ytm)
+            except SessionExpiredError as exc:
+                wx.CallAfter(self._handle_session_expired, str(exc))
             except Exception as exc:
                 wx.CallAfter(self._report_error, str(exc))
 
@@ -4325,6 +4383,13 @@ class MainFrame(wx.Frame):
         check_notifs = bool(self.config.get("notifications", "check_on_start", default=False))
 
         def _worker() -> None:
+            if self.auth.has_saved_google_session():
+                try:
+                    st = self.auth.verify_google_session()
+                    if st == "expired":
+                        wx.CallAfter(self._on_startup_session_expired)
+                except Exception:
+                    pass
             if check_app:
                 try:
                     ares = check_app_updates(channel="stable")

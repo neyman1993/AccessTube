@@ -253,6 +253,15 @@ class YouTubeService:
         if proxy_url:
             opts["proxy"] = proxy_url
 
+        if bool(self.config.get("network", "force_ipv4", default=False)):
+            opts["source_address"] = "0.0.0.0"
+
+        if bool(self.config.get("network", "resilient_retries", default=False)):
+            opts["retries"] = 10
+            opts["fragment_retries"] = 10
+            opts["extractor_retries"] = 5
+            opts["socket_timeout"] = 30
+
         ffmpeg_path = find_binary("ffmpeg.exe")
         if ffmpeg_path:
             opts["ffmpeg_location"] = str(Path(ffmpeg_path).parent)
@@ -542,6 +551,8 @@ class YouTubeService:
         params: dict[str, str] | None = None,
         gl: str | None = None,
     ) -> dict[str, Any]:
+        from app.innertube_client import SessionExpiredError, _response_logged_in_state
+
         client_ctx: dict[str, str] = {
             "clientName": "WEB_REMIX",
             "clientVersion": "1.20241127.01.00",
@@ -555,20 +566,24 @@ class YouTubeService:
             **body,
         }
         headers: dict[str, str] = {}
-        if auth_client is not None and getattr(auth_client, "is_valid", lambda: False)():
+        has_auth = bool(auth_client is not None and getattr(auth_client, "is_valid", lambda: False)())
+        if has_auth:
             origin = "https://music.youtube.com"
-            ts = int(time.time())
-            sapisid = str(getattr(auth_client, "sapisid", "") or "")
-            cookie_hdr = str(getattr(auth_client, "cookie_header", "") or "")
-            if sapisid and cookie_hdr:
-                digest = hashlib.sha1(f"{ts} {sapisid} {origin}".encode("utf-8")).hexdigest()
-                headers = {
-                    "Origin": origin,
-                    "X-Origin": origin,
-                    "X-Goog-AuthUser": "0",
-                    "Authorization": f"SAPISIDHASH {ts}_{digest}",
-                    "Cookie": cookie_hdr,
-                }
+            if hasattr(auth_client, "get_auth_headers"):
+                headers = auth_client.get_auth_headers(origin)
+            else:
+                ts = int(time.time())
+                sapisid = str(getattr(auth_client, "sapisid", "") or "")
+                cookie_hdr = str(getattr(auth_client, "cookie_header", "") or "")
+                if sapisid and cookie_hdr:
+                    digest = hashlib.sha1(f"{ts} {sapisid} {origin}".encode("utf-8")).hexdigest()
+                    headers = {
+                        "Origin": origin,
+                        "X-Origin": origin,
+                        "X-Goog-AuthUser": "0",
+                        "Authorization": f"SAPISIDHASH {ts}_{digest}",
+                        "Cookie": cookie_hdr,
+                    }
         resp = self._http.post(
             f"https://music.youtube.com/youtubei/v1/{endpoint}",
             params=params,
@@ -576,8 +591,21 @@ class YouTubeService:
             json=payload,
             timeout=12,
         )
+        if has_auth and hasattr(auth_client, "update_cookies_from_response"):
+            auth_client.update_cookies_from_response(resp)
+        if has_auth and getattr(resp, "status_code", 200) in (401, 403):
+            if hasattr(auth_client, "session_state"):
+                auth_client.session_state = "expired"
+            raise SessionExpiredError("YouTube Music session expired.")
         resp.raise_for_status()
-        return resp.json()
+        data = resp.json()
+        if has_auth:
+            li = _response_logged_in_state(data)
+            if li is False and hasattr(auth_client, "session_state"):
+                auth_client.session_state = "expired"
+            elif li is True and getattr(auth_client, "session_state", "") == "saved":
+                auth_client.session_state = "verified"
+        return data
 
     @staticmethod
     def _extract_ytm_channel_from_runs(runs: Any) -> tuple[str, str]:
@@ -1058,6 +1086,31 @@ class YouTubeService:
                     stack.extend(cur)
 
             next_tok = candidate_tok if (candidate_tok and added > 0 and candidate_tok != next_tok) else None
+
+        if (
+            start == 1
+            and not items
+            and browse_id
+            in (
+                "FEmusic_library_landing",
+                "FEmusic_liked_videos",
+                "FEmusic_liked_playlists",
+                "FEmusic_library_corpus_artists",
+                "FEmusic_library_corpus_track_artists",
+            )
+        ):
+            from app.innertube_client import SessionExpiredError, _response_logged_in_state, _ytm_library_has_sections
+
+            first_data = locals().get("data")
+            if first_data is not None:
+                li = _response_logged_in_state(first_data)
+                has_sec = _ytm_library_has_sections(first_data)
+                if li is False or (
+                    not has_sec and (auth_client is None or getattr(auth_client, "session_state", "saved") != "verified")
+                ):
+                    if auth_client is not None and li is False and hasattr(auth_client, "session_state"):
+                        auth_client.session_state = "expired"
+                    raise SessionExpiredError("YouTube Music library returned no sections (session expired or logged out).")
 
         if browse_id == "FEmusic_explore" and start == 1 and items:
             items = self._unwrap_ytm_explore_singles_and_prioritize_tracks(items, auth_client=auth_client, gl=gl)
@@ -2230,6 +2283,8 @@ class YouTubeService:
                 first_call = False
                 if auth_client is not None and getattr(auth_client, "is_valid", lambda: False)():
                     r_home = self._http.get("https://www.youtube.com/shorts", headers=hdr, timeout=12)
+                    if hasattr(auth_client, "update_cookies_from_response"):
+                        auth_client.update_cookies_from_response(r_home)
                     m_init = re.search(r"var ytInitialData = (\{.*?\});</script>", r_home.text)
                     init_d = json.loads(m_init.group(1)) if m_init else {}
                     next_tok = str(init_d.get("sequenceContinuation") or "") or None
@@ -2430,6 +2485,8 @@ class YouTubeService:
             if cookie_hdr:
                 hdr["Cookie"] = cookie_hdr
             r = self._http.get("https://www.youtube.com/live", headers=hdr, timeout=15)
+            if auth_client is not None and hasattr(auth_client, "update_cookies_from_response"):
+                auth_client.update_cookies_from_response(r)
             r.raise_for_status()
             m_init = re.search(r"var ytInitialData = (\{.*?\});</script>", r.text)
             init_d = json.loads(m_init.group(1)) if m_init else {}

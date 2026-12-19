@@ -875,5 +875,20 @@
   "settings.proxy_test_ok": "Proxy connection succeeded ({info}).",
   "settings.proxy_test_err": "Proxy test failed: {error}",
   "live_chat.hide_bg_btn": "Hide in Background",
-  "live_chat.close_btn": "Close Chat"
+  "live_chat.close_btn": "Close Chat",
+  "settings.tab.network": "Network & Proxy",
+  "settings.net_hint": "Network options for VPNs (such as WireGuard / PORTAL WG) or proxy servers. All checkboxes are unchecked by default.",
+  "settings.net_box": "Network compatibility (VPN & timeouts)",
+  "settings.net_force_ipv4": "Force IPv4 connections (helps if VPN/IPv6 drops googlevideo requests)",
+  "settings.net_resilient_retries": "Extra stream and download resilience (higher timeouts and auto-reconnect)",
+  "settings.net_use_system_proxy": "Use Windows system proxy (when manual proxy below is disabled)",
+  "settings.proxy_need_config": "Enable manual proxy with a host, or check \"Use Windows system proxy\" (make sure a system proxy is configured).",
+  "account.google_relogin": "Sign in again",
+  "account.google_status_verified": "Status: Sign-in verified ({info})",
+  "account.google_status_saved": "Status: Account saved ({info}) — sign-in not yet verified",
+  "account.google_status_expired": "Status: Sign-in expired, re-authentication required ({info})",
+  "account.msg_session_expired": "Google/YouTube sign-in has expired; please sign in again (Account & Subscriptions → Sign in again).",
+  "msg.session_expired_short": "Sign-in expired; please sign in again.",
+  "msg.ytm_library_expired_prompt": "YouTube Music library sections were not returned by the server: your session has expired or is treated as guest. Please sign in again.\n\nOpen Account & Subscriptions now to click \"Sign in again\"?",
+  "msg.ytm_library_no_sections": "No YouTube Music library sections were returned by the server. Your library may be empty, or your session may need re-authentication (Account & Subscriptions → Sign in again)."
 }

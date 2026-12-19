@@ -875,5 +875,20 @@
   "settings.proxy_test_ok": "Proxy bağlantısı uğurludur ({info}).",
   "settings.proxy_test_err": "Proxy yoxlaması uğursuz oldu: {error}",
   "live_chat.hide_bg_btn": "Arxa Planda Gizlət",
-  "live_chat.close_btn": "Söhbəti Bağla"
+  "live_chat.close_btn": "Söhbəti Bağla",
+  "settings.tab.network": "Şəbəkə və Proksi",
+  "settings.net_hint": "VPN (məsələn WireGuard / PORTAL WG) və ya proksi serverlər üçün şəbəkə seçimləri. Bütün xanalar ilkin olaraq işarəsizdir.",
+  "settings.net_box": "Şəbəkə uyğunluğu (VPN və gözləmə müddəti)",
+  "settings.net_force_ipv4": "Məcburi IPv4 istifadəsi (VPN/IPv6 üzərindən bağlantı kəsilirsə kömək edir)",
+  "settings.net_resilient_retries": "Yüksək yayım və yükləmə davamlılığı (artırılmış gözləmə müddəti və avtomatik yenidən qoşulma)",
+  "settings.net_use_system_proxy": "Windows sistem proksisindən istifadə et (aşağıdakı əl ilə proksi söndürülübsə)",
+  "settings.proxy_need_config": "Əl ilə proksini aktiv edib host daxil edin və ya \"Windows sistem proksisindən istifadə et\" xanasını işarələyin (sistem proksisinin quraşdırıldığından əmin olun).",
+  "account.google_relogin": "Yenidən daxil ol",
+  "account.google_status_verified": "Status: Giriş təsdiqləndi ({info})",
+  "account.google_status_saved": "Status: Hesab saxlanılıb ({info}) — giriş hələ təsdiqlənməyib",
+  "account.google_status_expired": "Status: Girişin vaxtı bitib, yenidən daxil olmaq tələb olunur ({info})",
+  "account.msg_session_expired": "Google/YouTube hesabınızın sessiya vaxtı bitib, zəhmət olmasa yenidən daxil olun (Hesab və Abunəliklər → Yenidən daxil ol).",
+  "msg.session_expired_short": "Girişin vaxtı bitib, yenidən daxil olun.",
+  "msg.ytm_library_expired_prompt": "YouTube Music kitabxana bölmələri serverdən alınmadı: sessiyanın vaxtı bitib və ya server qonaq kimi cavab verir. Yenidən daxil olmaq lazımdır.\n\n«Yenidən daxil ol» düyməsi üçün Hesab və Abunəliklər pəncərəsi açılsın?",
+  "msg.ytm_library_no_sections": "Server cavabında YouTube Music kitabxana bölmələri tapılmadı. Kitabxananız boş ola bilər və ya girişin yenilənməsi tələb olunur (Hesab və Abunəliklər → Yenidən daxil ol)."
 }

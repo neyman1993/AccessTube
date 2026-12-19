@@ -135,6 +135,7 @@ class MpvPlayer:
                 self._mpv["http-proxy"] = proxy_url if proxy_url.startswith(("http://", "https://")) else ""
             except Exception:
                 pass
+            self._apply_network_resilience()
             self._mpv["start"] = f"{start_pos:.1f}" if (start_pos is not None and start_pos > 1.0) else "none"
             self._mpv["pause"] = bool(start_paused)
             self._mpv.play(primary_url)
@@ -345,7 +346,26 @@ class MpvPlayer:
                 self._mpv["http-proxy"] = proxy_url if proxy_url.startswith(("http://", "https://")) else ""
             except Exception:
                 pass
+            self._apply_network_resilience()
             self.apply_audio_effects()
+
+    def _apply_network_resilience(self) -> None:
+        cfg = getattr(self, "config", None)
+        resilient = bool(cfg.get("network", "resilient_retries", default=False)) if cfg else False
+        try:
+            self._mpv["network-timeout"] = 30.0 if resilient else 60.0
+            self._mpv["demuxer-lavf-o"] = (
+                {
+                    "reconnect": "1",
+                    "reconnect_streamed": "1",
+                    "reconnect_on_network_error": "1",
+                    "reconnect_delay_max": "5",
+                }
+                if resilient
+                else {}
+            )
+        except Exception:
+            pass
 
     def shutdown(self) -> None:
         with self._lock:

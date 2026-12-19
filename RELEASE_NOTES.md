@@ -1,4 +1,12 @@
 [lang:ru]
+### Что нового в версии 2.3.0 (**AccessTube**):
+- **Умный контроль входа в Google / YouTube Music и продление сессии**:
+  - **Автообновление вращающихся cookies**: при обычных запросах к YouTube и YouTube Music обновлённые `SIDCC`, `__Secure-1PSIDCC`, `__Secure-3PSIDCC` и смежные cookies автоматически забираются из ответов сервера и сохраняются в сессию и `cookies.txt`, заметно продлевая срок жизни входа
+  - **Настоящий статус входа**: при запуске и открытии окна аккаунта выполняется один лёгкий проверочный запрос, позволяющий различать *«Аккаунт сохранён (вход ещё не подтверждён)»*, *«Вход подтверждён»* и *«Вход истёк, требуется войти заново»* (без ложных срабатываний при отсутствии сети)
+  - **Понятные сообщения для медиатеки YouTube Music**: если сервер не вернул разделы медиатеки (или ответил как гостю из-за истёкших cookies), программа прямо сообщает об этом вслух и предлагает обновить вход вместо молчаливого пустого списка
+  - **Кнопка «Войти заново» рядом со статусом**: вынесена непосредственно к статусу аккаунта в окне **Аккаунт и подписки** для быстрого доступа с клавиатуры и скринридера
+- **Отдельная вкладка «Настройки → Сеть и прокси»**: настройки прокси вынесены в отдельную вкладку (все флажки выключены по умолчанию); добавлены принудительный `IPv4`, повышенная устойчивость таймаутов/автопереподключения `yt-dlp` и `mpv` при работе через VPN (например WireGuard / `PORTAL WG`), системный прокси Windows и ручной HTTP/HTTPS/SOCKS5 прокси с тестом подключения
+
 ### Что нового в версии 2.2.0 (**AccessTube**):
 - **Надёжный запуск на всех ПК с Windows (встроенный официальный `vulkan-1.dll`)**:
   - В сборку добавлен официальный резервный компонент **Vulkan Loader (`bin/deps/vulkan-1.dll` от LunarG / Khronos с действующей цифровой подписью)**: на компьютерах без установленных Vulkan-драйверов видеокарты (старые ноутбуки, виртуальные машины, чистые сборки Windows) `libmpv-2.dll` теперь загружается сразу «из коробки» (при наличии родного драйвера Windows продолжает использоваться системная версия)
@@ -64,6 +72,14 @@
 - **Умные загрузки и опции истории**: автоматический пропуск уже скачанных видео (`download_archive`), а также выключенные по умолчанию опции вшивания обложки/тегов и синхронизации истории просмотров с YouTube
 
 [lang:tr]
+### Sürüm 2.3.0 yenilikleri (**AccessTube**):
+- **Akıllı Google / YouTube Music Oturum Kontrolü ve Çerez Yenileme**:
+  - **Dönen çerezlerin otomatik güncellenmesi**: normal YouTube ve YouTube Music istekleri sırasında sunucudan gelen güncel `SIDCC`, `__Secure-1PSIDCC`, `__Secure-3PSIDCC` değerleri oturuma ve `cookies.txt` dosyasına kaydedilerek oturum ömrü uzatılır
+  - **Gerçek oturum durumu**: açılışta ve hesap penceresinde yapılan tek bir hafif doğrulama isteği ile *«Hesap kaydedildi (henüz doğrulanmadı)»*, *«Giriş doğrulandı»* ve *«Oturum süresi doldu, yeniden giriş gerekiyor»* durumları ayırt edilir
+  - **YouTube Music kitaplığı için açık bildirim**: sunucu kitaplık bölümlerini döndürmezse sessiz boş liste yerine durum sözlü olarak açıklanır ve yeniden giriş önerilir
+  - **Durum yanında «Yeniden giriş yap» düğmesi**: klavye ve ekran okuyucuyla kolay erişim için **Hesap ve Abonelikler** penceresinde doğrudan hesap durumunun yanına eklendi
+- **Ayrı «Ayarlar → Ağ ve Proxy» Sekmesi**: proxy ayarları kendi sekmesine taşındı (tüm kutular varsayılan olarak kapalıdır); VPN (WireGuard / `PORTAL WG`) uyumluluğu için zorunlu `IPv4`, artırılmış `yt-dlp` / `mpv` zaman aşımı ve otomatik yeniden bağlanma, Windows sistem proxy'si ve testli el ile HTTP/HTTPS/SOCKS5 proxy eklendi
+
 ### Sürüm 2.2.0 yenilikleri (**AccessTube**):
 - **Tüm Windows Bilgisayarlarda Sorunsuz Açılış (Dahili Resmi `vulkan-1.dll`)**:
   - Pakete dijital imzalı resmi yedek **Vulkan Loader (`bin/deps/vulkan-1.dll` — LunarG / Khronos)** eklendi: Vulkan sürücüsü olmayan Windows bilgisayarlarda bile `libmpv-2.dll` ek kurulum gerektirmeden doğrudan açılır (sisteminde sürücüsü hazır olanlarda kendi sistem dosyası kullanılmaya devam eder)
@@ -129,6 +145,14 @@
 - **İndirme Arşivi, Kapak/Etiket ve Geçmiş Eşitleme**: indirilenleri atlama ve varsayılan kapalı etiket/kapak gömme ile YouTube izleme geçmişi eşitleme seçenekleri
 
 [lang:en]
+### What's new in v2.3.0 (**AccessTube**):
+- **Smart Google / YouTube Music Session Verification & Cookie Rotation**:
+  - **Automatic rotating cookie refresh**: updated `SIDCC`, `__Secure-1PSIDCC`, and `__Secure-3PSIDCC` cookies returned by YouTube and YouTube Music responses are automatically merged into the saved session and `cookies.txt` to extend sign-in longevity
+  - **Accurate session state**: one lightweight startup verification request (and live check in Account Settings) distinguishes *"Account saved (not yet verified)"*, *"Sign-in verified"*, and *"Sign-in expired, re-authentication required"* without false errors when offline
+  - **Clear YouTube Music library feedback**: if the server returns no library sections or responds as a guest, AccessTube explains this aloud and offers to re-authenticate instead of showing an empty list
+  - **Accessible "Sign in again" button**: placed right beside the account status label in **Account & Subscriptions** for quick keyboard and screen-reader navigation
+- **Dedicated "Settings → Network & Proxy" Tab**: moved proxy configuration into a dedicated tab (all checkboxes off by default), adding Force `IPv4`, extra `yt-dlp` / `mpv` timeout and reconnect resilience for VPNs (such as WireGuard / `PORTAL WG`), Windows system proxy, and manual HTTP/HTTPS/SOCKS5 proxy with connectivity tests
+
 ### What's new in v2.2.0 (**AccessTube**):
 - **Out-of-the-Box Windows Startup Compatibility (Bundled Official `vulkan-1.dll`)**:
   - Bundles the official digitally signed fallback **Vulkan Loader (`bin/deps/vulkan-1.dll` from LunarG / Khronos Group)**: `libmpv-2.dll` now launches cleanly even on Windows systems without Vulkan GPU drivers or Vulkan Runtime installed (while systems that already have a native driver continue using the system DLL)
@@ -194,6 +218,14 @@
 - **Download Archive Skip & Opt-In Tags / History Sync**: skips already-downloaded videos, plus off-by-default metadata/cover embedding and YouTube Watch History sync
 
 [lang:az]
+### 2.3.0 versiyasındakı yeniliklər (**AccessTube**):
+- **Ağıllı Google / YouTube Music Sessiya Yoxlaması və Cookie Yenilənməsi**:
+  - **Dəyişən cookie-lərin avtomatik yenilənməsi**: normal YouTube və YouTube Music sorğuları zamanı serverdən gələn yeni `SIDCC`, `__Secure-1PSIDCC`, `__Secure-3PSIDCC` dəyərləri sessiyaya və `cookies.txt` faylına yazılaraq girişin ömrünü uzadır
+  - **Real sessiya statusu**: açılışda və hesab pəncərəsində yüngül yoxlama sorğusu ilə *«Hesab saxlanılıb (hələ təsdiqlənməyib)»*, *«Giriş təsdiqləndi»* və *«Girişin vaxtı bitib, yenidən daxil olmaq tələb olunur»* halları dəqiq göstərilir
+  - **YouTube Music kitabxanası üçün aydın xəbərdarlıq**: server kitabxana bölmələrini qaytarmadıqda səssiz boş siyahı əvəzinə səbəb ucadan bildirilir
+  - **Status yanında «Yenidən daxil ol» düyməsi**: klaviatura və ekran oxuyucu ilə dərhal tapılması üçün **Hesab və Abunəliklər** pəncərəsində hesab statusunun yanına əlavə edildi
+- **Ayrı «Tənzimləmələr → Şəbəkə və Proksi» Vərəqi**: proksi ayarları ayrıca vərəqə köçürüldü (bütün xanalar ilkin olaraq işarəsizdir); VPN (WireGuard / `PORTAL WG`) üçün məcburi `IPv4`, artırılmış gözləmə müddəti / avtomatik yenidən qoşulma, Windows sistem proksisi və testli əl ilə HTTP/HTTPS/SOCKS5 proksi əlavə edildi
+
 ### 2.2.0 versiyasındakı yeniliklər (**AccessTube**):
 - **Bütün Windows Kompüterlərdə Problemsiz Başlanğıc (Daxili Rəsmi `vulkan-1.dll`)**:
   - Paketinə rəqəmsal imzalı rəsmi ehtiyat **Vulkan Loader (`bin/deps/vulkan-1.dll` — LunarG / Khronos Group)** əlavə edildi: Vulkan qrafika drayveri olmayan Windows kompüterlərdə belə `libmpv-2.dll` əlavə paket quraşdırmadan dərhal işə düşür (sistemdə Vulkan varsa, doğma sistem faylından istifadə davam edir)

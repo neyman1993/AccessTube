@@ -11,7 +11,7 @@ import wx
 
 from app.accessibility import SPEECH_CATEGORIES, speaker
 from app.app_updater import AppUpdateResult, check_app_updates
-from app.config import DEFAULT_GLOBAL_HOTKEYS, DEFAULT_HOTKEYS, ConfigManager, apply_proxy_environment, build_proxy_url
+from app.config import DEFAULT_GLOBAL_HOTKEYS, DEFAULT_HOTKEYS, ConfigManager, apply_proxy_environment, build_proxy_url, get_system_proxy_url
 from app.engine_updater import (
     EngineComponentUpdate,
     check_all_engine_updates,
@@ -154,6 +154,7 @@ class SettingsDialog(wx.Dialog):
         self._build_playback_tab()
         self._build_tts_tab()
         self._build_sponsorblock_tab()
+        self._build_network_tab()
         self._build_updates_tab()
         self._build_hotkeys_tab()
 
@@ -251,52 +252,8 @@ class SettingsDialog(wx.Dialog):
         self.error_log_open_btn = wx.Button(page, label=_("settings.error_log_open"))
         log_row.Add(self.error_log_cb, 1, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
         log_row.Add(self.error_log_open_btn, 0)
-        vbox.Add(log_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 10)
+        vbox.Add(log_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 14)
 
-        # Proxy settings block
-        px_cfg = self.config.get("proxy", default={}) or {}
-        self.proxy_enable_cb = wx.CheckBox(page, label=_("settings.proxy_enable"))
-        self.proxy_enable_cb.SetValue(bool(px_cfg.get("enabled", False)))
-        vbox.Add(self.proxy_enable_cb, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 8)
-
-        self.proxy_panel = wx.Panel(page)
-        px_box = wx.StaticBox(self.proxy_panel, label=_("settings.proxy_box"))
-        px_box_sizer = wx.StaticBoxSizer(px_box, wx.VERTICAL)
-        px_grid = wx.FlexGridSizer(cols=2, vgap=6, hgap=8)
-        px_grid.AddGrowableCol(1, 1)
-
-        self._proxy_schemes = ["http", "https", "socks5", "socks5h"]
-        px_grid.Add(wx.StaticText(self.proxy_panel, label=_("settings.proxy_scheme")), 0, wx.ALIGN_CENTER_VERTICAL)
-        self.proxy_scheme_choice = wx.Choice(self.proxy_panel, choices=[s.upper() for s in self._proxy_schemes])
-        cur_sch = str(px_cfg.get("scheme") or "http").lower()
-        self.proxy_scheme_choice.SetSelection(self._proxy_schemes.index(cur_sch) if cur_sch in self._proxy_schemes else 0)
-        px_grid.Add(self.proxy_scheme_choice, 0, wx.EXPAND)
-
-        px_grid.Add(wx.StaticText(self.proxy_panel, label=_("settings.proxy_host")), 0, wx.ALIGN_CENTER_VERTICAL)
-        self.proxy_host_txt = wx.TextCtrl(self.proxy_panel, value=str(px_cfg.get("host") or ""))
-        px_grid.Add(self.proxy_host_txt, 0, wx.EXPAND)
-
-        px_grid.Add(wx.StaticText(self.proxy_panel, label=_("settings.proxy_port")), 0, wx.ALIGN_CENTER_VERTICAL)
-        self.proxy_port_txt = wx.TextCtrl(self.proxy_panel, value=str(px_cfg.get("port") or ""))
-        px_grid.Add(self.proxy_port_txt, 0, wx.EXPAND)
-
-        px_grid.Add(wx.StaticText(self.proxy_panel, label=_("settings.proxy_user")), 0, wx.ALIGN_CENTER_VERTICAL)
-        self.proxy_user_txt = wx.TextCtrl(self.proxy_panel, value=str(px_cfg.get("username") or ""))
-        px_grid.Add(self.proxy_user_txt, 0, wx.EXPAND)
-
-        px_grid.Add(wx.StaticText(self.proxy_panel, label=_("settings.proxy_pass")), 0, wx.ALIGN_CENTER_VERTICAL)
-        self.proxy_pass_txt = wx.TextCtrl(self.proxy_panel, value=str(px_cfg.get("password") or ""), style=wx.TE_PASSWORD)
-        px_grid.Add(self.proxy_pass_txt, 0, wx.EXPAND)
-
-        px_box_sizer.Add(px_grid, 0, wx.ALL | wx.EXPAND, 6)
-        self.proxy_test_btn = wx.Button(self.proxy_panel, label=_("settings.proxy_test_btn"))
-        px_box_sizer.Add(self.proxy_test_btn, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 6)
-        self.proxy_panel.SetSizer(px_box_sizer)
-        vbox.Add(self.proxy_panel, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 12)
-        self._sync_proxy_visibility(layout=False)
-
-        self.proxy_enable_cb.Bind(wx.EVT_CHECKBOX, lambda _e: self._sync_proxy_visibility(layout=True))
-        self.proxy_test_btn.Bind(wx.EVT_BUTTON, self._on_test_proxy)
         self.notif_startup_cb.Bind(wx.EVT_CHECKBOX, lambda _e: self._sync_notif_visibility(layout=True))
         self.ytm_countries_btn.Bind(wx.EVT_BUTTON, self._on_pick_ytm_countries)
         self.error_log_cb.Bind(wx.EVT_CHECKBOX, self._on_toggle_error_log)
@@ -328,23 +285,35 @@ class SettingsDialog(wx.Dialog):
         show = bool(self.proxy_enable_cb.GetValue())
         self.proxy_panel.Enable(show)
         self.proxy_panel.Show(show)
-        if layout and hasattr(self, "_general_page"):
-            self._general_page.Layout()
+        if layout and hasattr(self, "_network_page"):
+            self._network_page.Layout()
 
     def _on_test_proxy(self, _event: wx.CommandEvent) -> None:
-        draft = {
-            "proxy": {
-                "enabled": True,
-                "scheme": self._proxy_schemes[max(0, self.proxy_scheme_choice.GetSelection())],
-                "host": self.proxy_host_txt.GetValue().strip(),
-                "port": self.proxy_port_txt.GetValue().strip(),
-                "username": self.proxy_user_txt.GetValue().strip(),
-                "password": self.proxy_pass_txt.GetValue(),
+        use_manual = bool(self.proxy_enable_cb.GetValue())
+        use_sys = bool(self.net_sys_proxy_cb.GetValue())
+        px_url: str | None = None
+        if use_manual:
+            draft = {
+                "proxy": {
+                    "enabled": True,
+                    "scheme": self._proxy_schemes[max(0, self.proxy_scheme_choice.GetSelection())],
+                    "host": self.proxy_host_txt.GetValue().strip(),
+                    "port": self.proxy_port_txt.GetValue().strip(),
+                    "username": self.proxy_user_txt.GetValue().strip(),
+                    "password": self.proxy_pass_txt.GetValue(),
+                }
             }
-        }
-        px_url = build_proxy_url(draft)
-        if not px_url:
-            wx.MessageBox(_("settings.proxy_need_host"), _("settings.proxy_box"), wx.OK | wx.ICON_WARNING, self)
+            px_url = build_proxy_url(draft)
+            if not px_url:
+                wx.MessageBox(_("settings.proxy_need_host"), _("settings.proxy_box"), wx.OK | wx.ICON_WARNING, self)
+                return
+        elif use_sys:
+            px_url = get_system_proxy_url()
+            if not px_url:
+                wx.MessageBox(_("settings.proxy_need_config"), _("settings.proxy_box"), wx.OK | wx.ICON_WARNING, self)
+                return
+        else:
+            wx.MessageBox(_("settings.proxy_need_config"), _("settings.proxy_box"), wx.OK | wx.ICON_WARNING, self)
             return
         self.proxy_test_btn.Enable(False)
 
@@ -1392,6 +1361,82 @@ class SettingsDialog(wx.Dialog):
         page.SetSizer(vbox)
         self.notebook.AddPage(page, _("settings.tab.sponsorblock"))
 
+    def _build_network_tab(self) -> None:
+        page = wx.Panel(self.notebook)
+        self._network_page = page
+        vbox = wx.BoxSizer(wx.VERTICAL)
+
+        hint = wx.StaticText(page, label=_("settings.net_hint"))
+        hint.Wrap(520)
+        vbox.Add(hint, 0, wx.ALL | wx.EXPAND, 12)
+
+        net_cfg = self.config.get("network", default={}) or {}
+        px_cfg = self.config.get("proxy", default={}) or {}
+
+        net_box = wx.StaticBox(page, label=_("settings.net_box"))
+        net_sizer = wx.StaticBoxSizer(net_box, wx.VERTICAL)
+
+        self.net_force_ipv4_cb = wx.CheckBox(page, label=_("settings.net_force_ipv4"))
+        self.net_force_ipv4_cb.SetValue(bool(net_cfg.get("force_ipv4", False)))
+        net_sizer.Add(self.net_force_ipv4_cb, 0, wx.ALL, 8)
+
+        self.net_retries_cb = wx.CheckBox(page, label=_("settings.net_resilient_retries"))
+        self.net_retries_cb.SetValue(bool(net_cfg.get("resilient_retries", False)))
+        net_sizer.Add(self.net_retries_cb, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 8)
+
+        self.net_sys_proxy_cb = wx.CheckBox(page, label=_("settings.net_use_system_proxy"))
+        self.net_sys_proxy_cb.SetValue(bool(px_cfg.get("use_system_proxy", False)))
+        net_sizer.Add(self.net_sys_proxy_cb, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 8)
+
+        vbox.Add(net_sizer, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 12)
+
+        self.proxy_enable_cb = wx.CheckBox(page, label=_("settings.proxy_enable"))
+        self.proxy_enable_cb.SetValue(bool(px_cfg.get("enabled", False)))
+        vbox.Add(self.proxy_enable_cb, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 8)
+
+        self.proxy_panel = wx.Panel(page)
+        px_box = wx.StaticBox(self.proxy_panel, label=_("settings.proxy_box"))
+        px_box_sizer = wx.StaticBoxSizer(px_box, wx.VERTICAL)
+        px_grid = wx.FlexGridSizer(cols=2, vgap=6, hgap=8)
+        px_grid.AddGrowableCol(1, 1)
+
+        self._proxy_schemes = ["http", "https", "socks5", "socks5h"]
+        px_grid.Add(wx.StaticText(self.proxy_panel, label=_("settings.proxy_scheme")), 0, wx.ALIGN_CENTER_VERTICAL)
+        self.proxy_scheme_choice = wx.Choice(self.proxy_panel, choices=[s.upper() for s in self._proxy_schemes])
+        cur_sch = str(px_cfg.get("scheme") or "http").lower()
+        self.proxy_scheme_choice.SetSelection(self._proxy_schemes.index(cur_sch) if cur_sch in self._proxy_schemes else 0)
+        px_grid.Add(self.proxy_scheme_choice, 0, wx.EXPAND)
+
+        px_grid.Add(wx.StaticText(self.proxy_panel, label=_("settings.proxy_host")), 0, wx.ALIGN_CENTER_VERTICAL)
+        self.proxy_host_txt = wx.TextCtrl(self.proxy_panel, value=str(px_cfg.get("host") or ""))
+        px_grid.Add(self.proxy_host_txt, 0, wx.EXPAND)
+
+        px_grid.Add(wx.StaticText(self.proxy_panel, label=_("settings.proxy_port")), 0, wx.ALIGN_CENTER_VERTICAL)
+        self.proxy_port_txt = wx.TextCtrl(self.proxy_panel, value=str(px_cfg.get("port") or ""))
+        px_grid.Add(self.proxy_port_txt, 0, wx.EXPAND)
+
+        px_grid.Add(wx.StaticText(self.proxy_panel, label=_("settings.proxy_user")), 0, wx.ALIGN_CENTER_VERTICAL)
+        self.proxy_user_txt = wx.TextCtrl(self.proxy_panel, value=str(px_cfg.get("username") or ""))
+        px_grid.Add(self.proxy_user_txt, 0, wx.EXPAND)
+
+        px_grid.Add(wx.StaticText(self.proxy_panel, label=_("settings.proxy_pass")), 0, wx.ALIGN_CENTER_VERTICAL)
+        self.proxy_pass_txt = wx.TextCtrl(self.proxy_panel, value=str(px_cfg.get("password") or ""), style=wx.TE_PASSWORD)
+        px_grid.Add(self.proxy_pass_txt, 0, wx.EXPAND)
+
+        px_box_sizer.Add(px_grid, 0, wx.ALL | wx.EXPAND, 6)
+        self.proxy_panel.SetSizer(px_box_sizer)
+        vbox.Add(self.proxy_panel, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 12)
+
+        self.proxy_test_btn = wx.Button(page, label=_("settings.proxy_test_btn"))
+        vbox.Add(self.proxy_test_btn, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 12)
+
+        self._sync_proxy_visibility(layout=False)
+        self.proxy_enable_cb.Bind(wx.EVT_CHECKBOX, lambda _e: self._sync_proxy_visibility(layout=True))
+        self.proxy_test_btn.Bind(wx.EVT_BUTTON, self._on_test_proxy)
+
+        page.SetSizer(vbox)
+        self.notebook.AddPage(page, _("settings.tab.network"))
+
     # ------------------------------------------------------------------
     # Tab 5: Hotkeys
     # ------------------------------------------------------------------
@@ -1606,11 +1651,16 @@ class SettingsDialog(wx.Dialog):
 
         px = self.config.data.setdefault("proxy", {})
         px["enabled"] = bool(self.proxy_enable_cb.GetValue())
+        px["use_system_proxy"] = bool(self.net_sys_proxy_cb.GetValue())
         px["scheme"] = self._proxy_schemes[max(0, self.proxy_scheme_choice.GetSelection())]
         px["host"] = self.proxy_host_txt.GetValue().strip()
         px["port"] = self.proxy_port_txt.GetValue().strip()
         px["username"] = self.proxy_user_txt.GetValue().strip()
         px["password"] = self.proxy_pass_txt.GetValue()
+
+        net = self.config.data.setdefault("network", {})
+        net["force_ipv4"] = bool(self.net_force_ipv4_cb.GetValue())
+        net["resilient_retries"] = bool(self.net_retries_cb.GetValue())
 
         lc = self.config.data.setdefault("live_chat", {})
         lc["speak_new"] = bool(self.lc_speak_cb.GetValue())

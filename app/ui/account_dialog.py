@@ -172,8 +172,12 @@ class AccountDialog(wx.Dialog):
         google_sizer = wx.StaticBoxSizer(google_box, wx.VERTICAL)
 
         self._panel = panel
+        status_row = wx.BoxSizer(wx.HORIZONTAL)
         self.google_status_lbl = wx.StaticText(panel, label="")
-        google_sizer.Add(self.google_status_lbl, 0, wx.ALL, 6)
+        self.relogin_btn = wx.Button(panel, label=_("account.google_relogin"))
+        status_row.Add(self.google_status_lbl, 1, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
+        status_row.Add(self.relogin_btn, 0, wx.ALIGN_CENTER_VERTICAL)
+        google_sizer.Add(status_row, 0, wx.ALL | wx.EXPAND, 6)
 
         self.hint_lbl = wx.StaticText(panel, label=_("account.google_keyless_hint"))
         self.hint_lbl.Wrap(600)
@@ -247,6 +251,7 @@ class AccountDialog(wx.Dialog):
         self.SetEscapeId(wx.ID_CLOSE)
 
         # Bind events
+        self.relogin_btn.Bind(wx.EVT_BUTTON, self._on_browser_signin)
         self.signin_btn.Bind(wx.EVT_BUTTON, self._on_browser_signin)
         self.grab_browser_btn.Bind(wx.EVT_BUTTON, self._on_grab_browser)
         self.sync_btn.Bind(wx.EVT_BUTTON, self._on_google_sync)
@@ -259,25 +264,49 @@ class AccountDialog(wx.Dialog):
         close_btn.Bind(wx.EVT_BUTTON, lambda _e: self.EndModal(wx.ID_CLOSE))
 
         self._refresh_state()
+        if self.auth.get_google_session_state() == "saved":
+            threading.Thread(target=self._verify_state_bg, daemon=True).start()
+
+    def _verify_state_bg(self) -> None:
+        try:
+            state = self.auth.verify_google_session()
+            wx.CallAfter(self._on_background_verify_done, state)
+        except Exception:
+            pass
+
+    def _on_background_verify_done(self, state: str) -> None:
+        if not self or self.IsBeingDeleted():
+            return
+        self._refresh_state()
+        if state == "expired":
+            speaker.say(_("account.msg_session_expired"), category="actions")
 
     def _refresh_state(self) -> None:
-        signed_in = self.auth.is_google_signed_in()
-        if signed_in:
+        state = self.auth.get_google_session_state()
+        has_saved = state != "disconnected"
+        if has_saved:
             label = self.auth.get_google_account_label()
-            self.google_status_lbl.SetLabel(_("account.google_status_connected", info=label))
+            if state == "verified":
+                self.google_status_lbl.SetLabel(_("account.google_status_verified", info=label))
+            elif state == "expired":
+                self.google_status_lbl.SetLabel(_("account.google_status_expired", info=label))
+            else:
+                self.google_status_lbl.SetLabel(_("account.google_status_saved", info=label))
         else:
             self.google_status_lbl.SetLabel(_("account.google_status_disconnected"))
 
-        self.hint_lbl.Show(not signed_in)
-        self.signin_btn.Show(not signed_in)
-        self.signin_btn.Enable(not signed_in)
-        self.grab_browser_btn.Show(not signed_in)
-        self.grab_browser_btn.Enable(not signed_in)
+        self.hint_lbl.Show(not has_saved or state == "expired")
+        self.relogin_btn.Show(has_saved)
+        self.relogin_btn.Enable(has_saved)
+        self.signin_btn.Show(not has_saved)
+        self.signin_btn.Enable(not has_saved)
+        self.grab_browser_btn.Show(not has_saved or state == "expired")
+        self.grab_browser_btn.Enable(not has_saved or state == "expired")
 
-        self.sync_btn.Show(signed_in)
-        self.sync_btn.Enable(signed_in)
-        self.signout_btn.Show(signed_in)
-        self.signout_btn.Enable(signed_in)
+        self.sync_btn.Show(has_saved)
+        self.sync_btn.Enable(has_saved)
+        self.signout_btn.Show(has_saved)
+        self.signout_btn.Enable(has_saved)
 
         self.use_cookies_cb.SetValue(bool(self.config.get("account", "use_cookies", default=False)))
         self.cookies_path_txt.SetValue(str(self.config.get("account", "cookies_file", default="") or ""))
@@ -293,6 +322,7 @@ class AccountDialog(wx.Dialog):
                 return
             chosen_exe = picker.selected_exe
 
+        self.relogin_btn.Enable(False)
         self.signin_btn.Enable(False)
         self.grab_browser_btn.Enable(False)
         speaker.say(_("account.signin_opening"))
@@ -312,6 +342,7 @@ class AccountDialog(wx.Dialog):
 
     def _start_grab_browser(self, profile: str | None = None, allow_prompt: bool = True) -> None:
         browser = "firefox"
+        self.relogin_btn.Enable(False)
         self.signin_btn.Enable(False)
         self.grab_browser_btn.Enable(False)
 

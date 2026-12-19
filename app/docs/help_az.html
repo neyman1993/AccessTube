@@ -108,14 +108,15 @@
     <li><strong>İcma Paylaşımları, Sıralama və Bildirişlər (Zəng):</strong> kanal menyusundan <strong>İcma Paylaşımları</strong> (sorğular və əlavə video) və <strong>Kanal Bildirişləri</strong> idarə olunur, kanal videoları (<em>Ən Yenilər / Populyar / Ən Köhnələr</em>) sıralanır və <strong>YouTube → Bildirişlər</strong> açılır.</li>
     <li><strong>Şərhləri Redaktə / Silmə və Vaxt Nişanları:</strong> öz şərh/cavablarınızı redaktə edib silə, təsvir və şərhlərdəki vaxt nişanlarına (<code>12:34</code>) birbaşa keçə bilərsiniz.</li>
     <li><strong>SponsorBlock (<code>Tənzimləmələr → SponsorBlock</code>):</strong> bütün xanaları susmaya görə söndürülmüş ayrı vərəq; izləyərkən və ya endirərkən reklam/giriş hissələrini keçib kəsməyə imkan verir.</li>
-    <li><strong>Şəbəkə Proxy (<code>Tənzimləmələr → Ümumi</code>):</strong> <code>HTTP / HTTPS / SOCKS5</code> proxy və yoxlama düyməsi YouTube, <code>yt-dlp</code>, <code>mpv</code>, YTM və <code>Microsoft Neural</code> TTS üçün işləyir.</li>
+    <li><strong>Şəbəkə və Proksi (<code>Tənzimləmələr → Şəbəkə və Proksi</code>):</strong> bütün xanaları susmaya görə söndürülmüş ayrı vərəq; VPN (WireGuard / <code>PORTAL WG</code>) uyğunluğu üçün məcburi <code>IPv4</code>, artırılmış gözləmə müddəti / yenidən qoşulma, Windows sistem proksisi və yoxlamalı əl ilə <code>HTTP / HTTPS / SOCKS5</code> proksi təqdim edir.</li>
   </ul>
 
-  <h2>9. Yeniləmələr, Başlanğıc Uyğunluğu və 2.2.0 Yenilikləri</h2>
+  <h2>9. Yeniləmələr, Hesab Statusu, Başlanğıc Uyğunluğu və 2.3.0 Yenilikləri</h2>
   <ul>
+    <li><strong>Hesab və Abunəliklər</strong> pəncərəsində sessiyanın real vəziyyəti (<em>Hesab saxlanılıb</em>, <em>Giriş təsdiqləndi</em> və ya <em>Girişin vaxtı bitib, yenidən daxil olmaq tələb olunur</em>) və dərhal yanında <strong>Yenidən daxil ol</strong> düyməsi göstərilir. Dəyişən cookie-lər (<code>SIDCC</code>, <code>__Secure-1PSIDCC</code>, <code>__Secure-3PSIDCC</code>) istifadə zamanı avtomatik yenilənir və YTM kitabxanasında bölmələr gəlmədikdə səsli xəbərdarlıq verilir.</li>
     <li><strong>Tənzimləmələr → Yeniləmələr və Komponentlər</strong> bölməsindən AccessTube, <code>yt-dlp</code> və köməkçi mühərriklər yenilənir və <code>bin/</code> daxilində açılır.</li>
     <li>Paketə rəqəmsal imzalı rəsmi ehtiyat <strong><code>vulkan-1.dll</code></strong> (<code>bin/deps/</code>, LunarG) daxildir: Vulkan drayveri olmayan Windows sistemlərində belə proqram dərhal işə düşür (mövcud drayverlərdə sistem faylı işləyir). Başqa DLL çatışmadıqda <code>error.log</code> dəqiq adını yazır; altyazısı olmayan videolarda TTS səbəbi aydın bildirir.</li>
   </ul>
-  <p><strong>2.2.0 yenilikləri:</strong> daxili rəsmi <code>vulkan-1.dll</code> + DLL diaqnostikası, <strong>Arxa Planda Gizlət</strong> və <strong>Söhbəti Bağla / <code>Esc</code></strong> rejimli <strong>Canlı Söhbət (<code>L</code>)</strong>, kanal <strong>İcma Paylaşımları</strong> və video sıralaması, <strong>Bildirişlər</strong>, <strong>SponsorBlock</strong> vərəqi (hamısı söndürülüb), <strong>Proxy</strong>, YTM <strong>İfaçı / Albom</strong>, şərh redaktəsi/silmə, vaxt nişanları və altyazısız videoda TTS düzəlişi.</p>
+  <p><strong>2.3.0 yenilikləri:</strong> ayrı <strong>Şəbəkə və Proksi</strong> vərəqi (<code>IPv4</code>, VPN/<code>PORTAL WG</code> davamlılığı, sistem və əl ilə proksi — hamısı susmaya görə söndürülüb), dəyişən cookie-lərin avtomatik yenilənməsi, başlanğıcda giriş yoxlaması, statusun yanında <strong>Yenidən daxil ol</strong> düyməsi və YTM kitabxanası üçün aydın bildiriş.</p>
 </body>
 </html>

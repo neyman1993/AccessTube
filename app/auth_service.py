@@ -61,6 +61,7 @@ class AuthAndSubscriptionsService:
         self.video_tracks: dict[str, str] = {}
         self.bookmarks: list[dict[str, Any]] = []
         self.search_history: list[str] = []
+        self._oauth_state: str = "disconnected"
         self.load_subscriptions()
         self.load_favorites()
         self.load_watch_history()
@@ -625,10 +626,44 @@ class AuthAndSubscriptionsService:
         it = self._get_innertube()
         if it and it.is_valid():
             return True
-        try:
-            return self._get_oauth_credentials() is not None
-        except Exception:
-            return False
+        if GOOGLE_TOKEN_FILE.is_file():
+            try:
+                return self._get_oauth_credentials() is not None
+            except Exception:
+                return False
+        return False
+
+    def has_saved_google_session(self) -> bool:
+        it = self._get_innertube()
+        if it and it.is_valid():
+            return True
+        return GOOGLE_TOKEN_FILE.is_file()
+
+    def get_google_session_state(self) -> str:
+        """Return 'disconnected', 'saved', 'verified', or 'expired'."""
+        it = self._get_innertube()
+        if it and it.is_valid():
+            st = str(getattr(it, "session_state", "saved") or "saved")
+            return st if st in ("saved", "verified", "expired") else "saved"
+        if GOOGLE_TOKEN_FILE.is_file():
+            return self._oauth_state if self._oauth_state in ("verified", "expired") else "saved"
+        return "disconnected"
+
+    def verify_google_session(self) -> str:
+        """Perform one lightweight session verification check and update cached session state."""
+        it = self._get_innertube()
+        if it and it.is_valid():
+            return it.verify_session()
+        if GOOGLE_TOKEN_FILE.is_file():
+            try:
+                creds = self._get_oauth_credentials()
+                self._oauth_state = "verified" if creds is not None else "expired"
+            except requests.RequestException:
+                self._oauth_state = "saved"
+            except Exception:
+                self._oauth_state = "expired"
+            return self._oauth_state
+        return "disconnected"
 
     def get_google_account_label(self) -> str:
         it = self._get_innertube()
@@ -663,6 +698,9 @@ class AuthAndSubscriptionsService:
         _cookies, label = interactive_browser_login(browser_exe=browser_exe)
         self.config.set("account", "use_cookies", True)
         self.config.set("account", "cookies_file", "data/cookies.txt")
+        it = self._get_innertube()
+        if it and it.is_valid():
+            it.session_state = "verified"
         return label
 
     def import_session_from_browser(self, browser_name: str, profile: str | None = None) -> str:
@@ -675,6 +713,9 @@ class AuthAndSubscriptionsService:
         label = import_cookies_from_installed_browser(browser_name, profile=chosen)
         self.config.set("account", "use_cookies", True)
         self.config.set("account", "cookies_file", "data/cookies.txt")
+        it = self._get_innertube()
+        if it and it.is_valid():
+            it.session_state = "verified"
         return label
 
     def has_client_secret(self) -> bool:
@@ -690,6 +731,7 @@ class AuthAndSubscriptionsService:
 
     def sign_out_google(self) -> None:
         InnerTubeAuthClient.clear_session()
+        self._oauth_state = "disconnected"
         if GOOGLE_TOKEN_FILE.is_file():
             GOOGLE_TOKEN_FILE.unlink()
         if COOKIES_TXT_FILE.is_file():

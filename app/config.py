@@ -160,11 +160,16 @@ DEFAULT_CONFIG: dict[str, Any] = {
     },
     "proxy": {
         "enabled": False,
+        "use_system_proxy": False,
         "scheme": "http",  # http | https | socks5 | socks5h
         "host": "",
         "port": "",
         "username": "",
         "password": "",
+    },
+    "network": {
+        "force_ipv4": False,
+        "resilient_retries": False,
     },
     "sponsorblock": {
         "enabled": False,
@@ -221,8 +226,29 @@ DEFAULT_CONFIG: dict[str, Any] = {
 }
 
 
+def get_system_proxy_url() -> str:
+    """Return active Windows/system proxy URL via stdlib urllib.request.getproxies(), or ''."""
+    import urllib.request
+
+    try:
+        proxies = urllib.request.getproxies() or {}
+    except Exception:
+        return ""
+    for key in ("https", "http", "all", "socks"):
+        raw = str(proxies.get(key) or "").strip()
+        if not raw:
+            continue
+        if "://" not in raw:
+            scheme = "socks5h" if key == "socks" else "http"
+            return f"{scheme}://{raw}"
+        if raw.lower().startswith("socks://"):
+            return "socks5h://" + raw[8:]
+        return raw
+    return ""
+
+
 def build_proxy_url(config_or_data: ConfigManager | dict[str, Any] | None) -> str:
-    """Build normalized proxy URL (e.g. http://user:pass@127.0.0.1:8080) or '' when disabled."""
+    """Build normalized proxy URL (manual or Windows system proxy fallback) or '' when disabled."""
     from urllib.parse import quote
 
     if config_or_data is None:
@@ -231,10 +257,16 @@ def build_proxy_url(config_or_data: ConfigManager | dict[str, Any] | None) -> st
     if not isinstance(data, dict):
         return ""
     p = data.get("proxy")
-    if not isinstance(p, dict) or not bool(p.get("enabled", False)):
+    if not isinstance(p, dict):
+        return ""
+    if not bool(p.get("enabled", False)):
+        if bool(p.get("use_system_proxy", False)):
+            return get_system_proxy_url()
         return ""
     host = str(p.get("host") or "").strip()
     if not host:
+        if bool(p.get("use_system_proxy", False)):
+            return get_system_proxy_url()
         return ""
     scheme = str(p.get("scheme") or "http").strip().lower()
     if scheme not in ("http", "https", "socks5", "socks5h"):
@@ -264,9 +296,15 @@ def build_requests_proxies(config_or_data: ConfigManager | dict[str, Any] | None
     return {"http": url, "https": url}
 
 
+_ORIG_URLLIB3_GAI_FAMILY = None
+
+
 def apply_proxy_environment(config_or_data: ConfigManager | dict[str, Any] | None) -> None:
-    """Set or clear process-wide HTTP(S)_PROXY env vars managed by AccessTube."""
+    """Set or clear process-wide HTTP(S)_PROXY env vars and IPv4 preference managed by AccessTube."""
     import os
+    import socket
+
+    global _ORIG_URLLIB3_GAI_FAMILY
 
     url = build_proxy_url(config_or_data)
     if url:
@@ -277,6 +315,21 @@ def apply_proxy_environment(config_or_data: ConfigManager | dict[str, Any] | Non
     elif os.environ.pop("ACCESSTUBE_MANAGED_PROXY", None):
         for var in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"):
             os.environ.pop(var, None)
+
+    data = config_or_data.data if isinstance(config_or_data, ConfigManager) else config_or_data
+    net = data.get("network") if isinstance(data, dict) else {}
+    force_ipv4 = bool(isinstance(net, dict) and net.get("force_ipv4", False))
+    try:
+        import urllib3.util.connection as _u3_conn
+
+        if _ORIG_URLLIB3_GAI_FAMILY is None:
+            _ORIG_URLLIB3_GAI_FAMILY = _u3_conn.allowed_gai_family
+        if force_ipv4:
+            _u3_conn.allowed_gai_family = lambda: socket.AF_INET
+        elif _ORIG_URLLIB3_GAI_FAMILY is not None:
+            _u3_conn.allowed_gai_family = _ORIG_URLLIB3_GAI_FAMILY
+    except Exception:
+        pass
 
 
 def _deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:

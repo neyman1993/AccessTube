@@ -875,5 +875,20 @@
   "settings.proxy_test_ok": "Proxy connection succeeded ({info}).",
   "settings.proxy_test_err": "Proxy test failed: {error}",
   "live_chat.hide_bg_btn": "Masquer en arrière-plan",
-  "live_chat.close_btn": "Fermer le chat"
+  "live_chat.close_btn": "Fermer le chat",
+  "settings.tab.network": "Réseau et proxy",
+  "settings.net_hint": "Options réseau pour VPN (comme WireGuard / PORTAL WG) ou proxy. Toutes les cases sont décochées par défaut.",
+  "settings.net_box": "Compatibilité réseau (VPN et délais)",
+  "settings.net_force_ipv4": "Forcer les connexions IPv4 (utile si le VPN ou IPv6 coupe la connexion)",
+  "settings.net_resilient_retries": "Résilience accrue du flux et des téléchargements (délais étendus et reconnexion auto)",
+  "settings.net_use_system_proxy": "Utiliser le proxy système Windows (si le proxy manuel ci-dessous est désactivé)",
+  "settings.proxy_need_config": "Activez le proxy manuel avec un hôte ou cochez « Utiliser le proxy système Windows » (vérifiez qu'un proxy système est configuré).",
+  "account.google_relogin": "Se reconnecter",
+  "account.google_status_verified": "Statut : Connexion vérifiée ({info})",
+  "account.google_status_saved": "Statut : Compte enregistré ({info}) — connexion non encore vérifiée",
+  "account.google_status_expired": "Statut : Connexion expirée, reconnexion requise ({info})",
+  "account.msg_session_expired": "La session Google/YouTube a expiré ; veuillez vous reconnecter (Compte et abonnements → Se reconnecter).",
+  "msg.session_expired_short": "Connexion expirée, veuillez vous reconnecter.",
+  "msg.ytm_library_expired_prompt": "Les sections de bibliothèque YouTube Music n'ont pas été renvoyées : votre session a expiré ou est traitée comme invité.\n\nOuvrir Compte et abonnements pour cliquer sur « Se reconnecter » ?",
+  "msg.ytm_library_no_sections": "Aucune section de bibliothèque YouTube Music trouvée dans la réponse du serveur. Votre bibliothèque est vide ou nécessite une reconnexion (Compte et abonnements → Se reconnecter)."
 }

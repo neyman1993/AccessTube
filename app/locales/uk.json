@@ -875,5 +875,20 @@
   "settings.proxy_test_ok": "Прокси работает ({info}).",
   "settings.proxy_test_err": "Ошибка проверки прокси: {error}",
   "live_chat.hide_bg_btn": "Сховати у фоні",
-  "live_chat.close_btn": "Закрити чат"
+  "live_chat.close_btn": "Закрити чат",
+  "settings.tab.network": "Мережа та проксі",
+  "settings.net_hint": "Мережеві параметри для роботи через VPN (наприклад WireGuard / PORTAL WG) або проксі. Усі прапорці типово вимкнені.",
+  "settings.net_box": "Сумісність мережі (VPN і тайм-аути)",
+  "settings.net_force_ipv4": "Примусово використовувати IPv4 (допомагає, якщо через VPN/IPv6 обривається з'єднання)",
+  "settings.net_resilient_retries": "Підвищена стійкість потоків і завантажень (збільшені тайм-аути та автоперепідключення)",
+  "settings.net_use_system_proxy": "Використовувати системний проксі Windows (якщо ручний проксі нижче вимкнено)",
+  "settings.proxy_need_config": "Увімкніть ручний проксі та вкажіть хост або позначте «Використовувати системний проксі Windows» (переконайтеся, що він налаштований у системі).",
+  "account.google_relogin": "Увійти знову",
+  "account.google_status_verified": "Статус: Вхід підтверджено ({info})",
+  "account.google_status_saved": "Статус: Акаунт збережено ({info}) — вхід ще не підтверджено",
+  "account.google_status_expired": "Статус: Вхід вичерпано, потрібно увійти знову ({info})",
+  "account.msg_session_expired": "Термін входу Google/YouTube вичерпався, потрібно увійти знову («Акаунт і підписки» → «Увійти знову»).",
+  "msg.session_expired_short": "Вхід вичерпано, потрібно увійти знову.",
+  "msg.ytm_library_expired_prompt": "Розділи медіатеки YouTube Music не отримано: сесія входу закінчилася або сервер відповідає як гостю.\n\nВідкрити «Акаунт і підписки», щоб натиснути «Увійти знову»?",
+  "msg.ytm_library_no_sections": "У відповіді сервера відсутні розділи медіатеки YouTube Music. Можливо, медіатека порожня або вхід потребує оновлення («Акаунт і підписки» → «Увійти знову»)."
 }

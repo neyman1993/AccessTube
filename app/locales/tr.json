@@ -875,5 +875,20 @@
   "settings.proxy_test_ok": "Proxy bağlantısı başarılı ({info}).",
   "settings.proxy_test_err": "Proxy testi başarısız: {error}",
   "live_chat.hide_bg_btn": "Arka Plana Gizle",
-  "live_chat.close_btn": "Sohbeti Kapat"
+  "live_chat.close_btn": "Sohbeti Kapat",
+  "settings.tab.network": "Ağ ve Proxy",
+  "settings.net_hint": "VPN (örneğin WireGuard / PORTAL WG) veya proxy sunucuları için ağ seçenekleri. Tüm onay kutuları varsayılan olarak kapalıdır.",
+  "settings.net_box": "Ağ uyumluluğu (VPN ve zaman aşımları)",
+  "settings.net_force_ipv4": "IPv4 kullanımını zorla (VPN/IPv6 üzerinde bağlantı kopuyorsa yardımcı olur)",
+  "settings.net_resilient_retries": "Yüksek akış ve indirme dayanıklılığı (artırılmış zaman aşımı ve otomatik yeniden bağlanma)",
+  "settings.net_use_system_proxy": "Windows sistem proxy'sini kullan (aşağıdaki el ile proxy kapalıysa)",
+  "settings.proxy_need_config": "El ile proxy etkinleştirip sunucu girin veya \"Windows sistem proxy'sini kullan\" kutusunu işaretleyin (sistem proxy'sinin ayarlı olduğundan emin olun).",
+  "account.google_relogin": "Yeniden giriş yap",
+  "account.google_status_verified": "Durum: Giriş doğrulandı ({info})",
+  "account.google_status_saved": "Durum: Hesap kaydedildi ({info}) — giriş henüz doğrulanmadı",
+  "account.google_status_expired": "Durum: Oturum süresi doldu, yeniden giriş gerekiyor ({info})",
+  "account.msg_session_expired": "Google/YouTube oturumunuzun süresi doldu, lütfen yeniden giriş yapın (Hesap ve Abonelikler → Yeniden giriş yap).",
+  "msg.session_expired_short": "Oturum süresi doldu, yeniden giriş gerekiyor.",
+  "msg.ytm_library_expired_prompt": "YouTube Music kitaplık bölümleri sunucudan alınamadı: oturumunuzun süresi dolmuş veya misafir olarak yanıt veriliyor. Yeniden giriş yapmanız gerekiyor.\n\n\"Yeniden giriş yap\" düğmesi için Hesap ve Abonelikler penceresi açılsın mı?",
+  "msg.ytm_library_no_sections": "Sunucu yanıtında YouTube Music kitaplık bölümleri bulunamadı. Kitaplığınız boş olabilir veya oturumunuzun yenilenmesi gerekebilir (Hesap ve Abonelikler → Yeniden giriş yap)."
 }

@@ -875,5 +875,20 @@
   "settings.proxy_test_ok": "Proxy connection succeeded ({info}).",
   "settings.proxy_test_err": "Proxy test failed: {error}",
   "live_chat.hide_bg_btn": "Im Hintergrund ausblenden",
-  "live_chat.close_btn": "Chat schließen"
+  "live_chat.close_btn": "Chat schließen",
+  "settings.tab.network": "Netzwerk & Proxy",
+  "settings.net_hint": "Netzwerkoptionen für VPNs (z. B. WireGuard / PORTAL WG) oder Proxys. Alle Kontrollkästchen sind standardmäßig deaktiviert.",
+  "settings.net_box": "Netzwerkkompatibilität (VPN & Timeouts)",
+  "settings.net_force_ipv4": "IPv4-Verbindungen erzwingen (hilft bei Abbrüchen über VPN/IPv6)",
+  "settings.net_resilient_retries": "Erhöhte Stream- und Download-Stabilität (längere Timeouts & automatische Wiederverbindung)",
+  "settings.net_use_system_proxy": "Windows-Systemproxy verwenden (wenn manueller Proxy unten deaktiviert ist)",
+  "settings.proxy_need_config": "Aktivieren Sie einen manuellen Proxy mit Host oder wählen Sie \"Windows-Systemproxy verwenden\" (Systemproxy muss konfiguriert sein).",
+  "account.google_relogin": "Erneut anmelden",
+  "account.google_status_verified": "Status: Anmeldung bestätigt ({info})",
+  "account.google_status_saved": "Status: Konto gespeichert ({info}) – Anmeldung noch nicht geprüft",
+  "account.google_status_expired": "Status: Anmeldung abgelaufen, erneute Anmeldung erforderlich ({info})",
+  "account.msg_session_expired": "Google/YouTube-Sitzung ist abgelaufen, bitte erneut anmelden (Konto & Abonnements → Erneut anmelden).",
+  "msg.session_expired_short": "Anmeldung abgelaufen, bitte erneut anmelden.",
+  "msg.ytm_library_expired_prompt": "YouTube Music-Mediathek wurde nicht zurückgegeben: Die Sitzung ist abgelaufen oder wird als Gast behandelt.\n\nKontofenster jetzt öffnen, um auf «Erneut anmelden» zu klicken?",
+  "msg.ytm_library_no_sections": "In der Serverantwort sind keine YouTube Music-Mediathek-Bereiche enthalten. Die Mediathek ist leer oder eine erneute Anmeldung ist nötig (Konto & Abonnements → Erneut anmelden)."
 }

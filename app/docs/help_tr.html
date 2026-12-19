@@ -115,14 +115,15 @@
     <li><strong>Topluluk Gönderileri, Sıralama ve Bildirimler (Zil):</strong> kanal menüsünden <strong>Topluluk Gönderileri</strong> (anketler ve ekli video oynatma) ile <strong>Kanal Bildirimleri</strong> (<em>Tümü / Kişiselleştirilmiş / Kapalı</em>) yönetilebilir, kanal videoları (<em>En Yeni / Popüler / En Eski</em>) sıralanabilir ve <strong>YouTube → Bildirimler</strong> görüntülenebilir.</li>
     <li><strong>Yorum Düzenleme / Silme ve Zaman Damgaları:</strong> kendi yorum ve yanıtlarınızı düzenleyebilir veya silebilir; açıklama ve yorumlardaki zaman damgalarına (<code>12:34</code>) doğrudan atlayabilirsiniz.</li>
     <li><strong>SponsorBlock (<code>Ayarlar → SponsorBlock</code>):</strong> tüm seçenekleri varsayılan olarak kapalı ayrı sekme; izlerken veya indirirken sponsorlu bölümleri ve giriş/çıkışları atlayıp kesebilirsiniz.</li>
-    <li><strong>Ağ Proxy (<code>Ayarlar → Genel</code>):</strong> <code>HTTP / HTTPS / SOCKS5</code> proxy ve bağlantı testi YouTube, <code>yt-dlp</code>, <code>mpv</code>, YTM ve <code>Microsoft Neural</code> TTS için çalışır.</li>
+    <li><strong>Ağ ve Proxy (<code>Ayarlar → Ağ ve Proxy</code>):</strong> tüm onay kutuları varsayılan olarak kapalı ayrı sekme; VPN (WireGuard / <code>PORTAL WG</code>) uyumluluğu için zorunlu <code>IPv4</code>, artırılmış zaman aşımı / yeniden bağlanma, Windows sistem proxy ve testli el ile <code>HTTP / HTTPS / SOCKS5</code> proxy sunar.</li>
   </ul>
 
-  <h2>9. Güncellemeler, Başlangıç Uyumluluğu ve 2.2.0 Yenilikleri</h2>
+  <h2>9. Güncellemeler, Hesap Durumu, Başlangıç Uyumluluğu ve 2.3.0 Yenilikleri</h2>
   <ul>
+    <li><strong>Hesap ve Abonelikler</strong> penceresinde gerçek oturum durumu (<em>Hesap kaydedildi</em>, <em>Giriş doğrulandı</em> veya <em>Oturum süresi doldu, yeniden giriş gerekiyor</em>) ve hemen yanında erişilebilir <strong>Yeniden giriş yap</strong> düğmesi gösterilir. Dönen çerezler (<code>SIDCC</code>, <code>__Secure-1PSIDCC</code>, <code>__Secure-3PSIDCC</code>) kullanım sırasında otomatik yenilenir ve YouTube Music kitaplığında bölüm dönmezse boş liste yerine sözlü uyarı verilir.</li>
     <li><strong>Ayarlar → Güncellemeler ve Bileşenler</strong> bölümünde program, <code>yt-dlp</code> ve yardımcı motorlar ayrı ayrı güncellenebilir ve doğrudan <code>bin/</code> içinde çıkarılır.</li>
     <li>Pakete dijital imzalı resmi yedek <strong><code>vulkan-1.dll</code></strong> (<code>bin/deps/</code>, LunarG) dahildir; Vulkan sürücüsü olmayan Windows PC'lerde de ek kurulum olmadan açılır (mevcut sürücülerde sistem dosyası korunur). Eksik DLL olursa <code>error.log</code> dosya adını gösterir; altyazısız videolarda TTS neden çeviri yapamadığını açıkça bildirir.</li>
   </ul>
-  <p><strong>Sürüm 2.2.0 yenilikleri:</strong> dahili resmi <code>vulkan-1.dll</code> + DLL hata teşhisi, <strong>Arka Plana Gizle</strong> ile <strong>Sohbeti Kapat / <code>Esc</code></strong> ayrımlı <strong>Canlı Sohbet (<code>L</code>)</strong>, kanal <strong>Topluluk Gönderileri</strong> ve video sıralama, <strong>Bildirimler (Zil)</strong>, <strong>SponsorBlock</strong> sekmesi (tümü varsayılan kapalı), <strong>Proxy</strong>, YTM <strong>Sanatçı / Albüm</strong> geçişi, yorum düzenleme/silme, canlı zaman damgaları ve altyazısız videoda TTS düzeltmesi.</p>
+  <p><strong>Sürüm 2.3.0 yenilikleri:</strong> ayrı <strong>Ağ ve Proxy</strong> sekmesi (<code>IPv4</code>, VPN/<code>PORTAL WG</code> uyumluluğu, sistem ve el ile proxy — tümü varsayılan kapalı), dönen çerezlerin otomatik yenilenmesi, açılışta oturum doğrulaması, durum yanında <strong>Yeniden giriş yap</strong> düğmesi ve YTM kitaplığı boş/süresi dolmuş uyarısı.</p>
 </body>
 </html>

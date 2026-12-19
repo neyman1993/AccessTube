@@ -312,7 +312,7 @@ def test_ui_frame_and_dialogs_construct(tmp_path: Path, monkeypatch) -> None:
 
         settings_dlg = SettingsDialog(frame, cfg)
         assert settings_dlg.theme_choice.GetCount() == 3
-        assert settings_dlg.notebook.GetPageCount() == 8
+        assert settings_dlg.notebook.GetPageCount() == 9
         assert settings_dlg.audio_device_choice.GetCount() >= 1
         assert settings_dlg.speech_cat_panel.IsShown() is False
         settings_dlg.speech_cb.SetValue(True)
@@ -3709,6 +3709,7 @@ def test_v220_subtitles_proxy_sponsorblock_chat_timestamps_and_ytm(tmp_path: Pat
         ConfigManager,
         apply_proxy_environment,
         build_proxy_url,
+        get_system_proxy_url,
     )
     from app.innertube_client import parse_live_chat_payload
     from app.ui.details_dialogs import (
@@ -3722,11 +3723,14 @@ def test_v220_subtitles_proxy_sponsorblock_chat_timestamps_and_ytm(tmp_path: Pat
     from app.version import APP_VERSION
     from app.youtube_service import VideoItem, YouTubeService
 
-    assert APP_VERSION == "2.2.0"
+    assert tuple(int(p) for p in APP_VERSION.split(".")) >= (2, 2, 0)
     assert DEFAULT_HOTKEYS["live_chat"]["shortcut"] == "L"
     assert "notifications" in DEFAULT_HOTKEYS
     assert DEFAULT_CONFIG["live_chat"]["speak_new"] is False
     assert DEFAULT_CONFIG["proxy"]["enabled"] is False
+    assert DEFAULT_CONFIG["proxy"]["use_system_proxy"] is False
+    assert DEFAULT_CONFIG["network"]["force_ipv4"] is False
+    assert DEFAULT_CONFIG["network"]["resilient_retries"] is False
     assert DEFAULT_CONFIG["sponsorblock"]["enabled"] is False
     assert DEFAULT_CONFIG["sponsorblock"]["remove_on_download"] is False
     assert all(v is False for v in DEFAULT_CONFIG["sponsorblock"]["categories"].values())
@@ -3752,6 +3756,43 @@ def test_v220_subtitles_proxy_sponsorblock_chat_timestamps_and_ytm(tmp_path: Pat
     cfg.data["proxy"]["enabled"] = False
     apply_proxy_environment(cfg)
     assert "HTTPS_PROXY" not in os.environ
+
+    # System proxy fallback & VPN network resilience options
+    import socket
+    import urllib.request
+    import urllib3.util.connection as _u3c
+    from app.player import MpvPlayer
+
+    monkeypatch.setattr(urllib.request, "getproxies", lambda: {"https": "http://127.0.0.1:8888"})
+    assert get_system_proxy_url() == "http://127.0.0.1:8888"
+    cfg.data["proxy"]["use_system_proxy"] = True
+    assert build_proxy_url(cfg) == "http://127.0.0.1:8888"
+    cfg.data["proxy"]["use_system_proxy"] = False
+    assert build_proxy_url(cfg) == ""
+
+    cfg.data["network"] = {"force_ipv4": True, "resilient_retries": True}
+    opts_net = yt._build_base_opts()
+    assert opts_net.get("source_address") == "0.0.0.0"
+    assert opts_net.get("retries") == 10
+    assert opts_net.get("fragment_retries") == 10
+    assert opts_net.get("extractor_retries") == 5
+    assert opts_net.get("socket_timeout") == 30
+    apply_proxy_environment(cfg)
+    assert _u3c.allowed_gai_family() == socket.AF_INET
+
+    dummy_mpv: dict = {}
+    fake_player = MpvPlayer.__new__(MpvPlayer)
+    fake_player.config = cfg
+    fake_player._mpv = dummy_mpv
+    fake_player._apply_network_resilience()
+    assert dummy_mpv["network-timeout"] == 30.0
+    assert dummy_mpv["demuxer-lavf-o"]["reconnect"] == "1"
+
+    cfg.data["network"] = {"force_ipv4": False, "resilient_retries": False}
+    apply_proxy_environment(cfg)
+    fake_player._apply_network_resilience()
+    assert dummy_mpv["network-timeout"] == 60.0
+    assert dummy_mpv["demuxer-lavf-o"] == {}
 
     # 2. Regression: video with NO subtitles returns ([], False, 'tr') instead of crashing on unpack
     yt._subtitle_info_cache["T5buNkXwy1Q"] = {"subtitles": {}, "automatic_captions": {}}
@@ -3901,12 +3942,17 @@ def test_v220_subtitles_proxy_sponsorblock_chat_timestamps_and_ytm(tmp_path: Pat
     try:
         sd = SettingsDialog(None, cfg)
         try:
+            assert sd.notebook.GetPageCount() == 9
             tabs = [sd.notebook.GetPageText(i) for i in range(sd.notebook.GetPageCount())]
             assert any("SponsorBlock" in t for t in tabs)
             assert sd.sb_enable_cb.GetValue() is False
             assert sd.sb_download_cb.GetValue() is False
             assert sd.sb_announce_cb.GetValue() is False
             assert all(cb.GetValue() is False for cb in sd.sb_cat_cbs.values())
+            assert sd.net_force_ipv4_cb.GetValue() is False
+            assert sd.net_retries_cb.GetValue() is False
+            assert sd.net_sys_proxy_cb.GetValue() is False
+            assert sd.proxy_enable_cb.GetValue() is False
             assert sd.lc_speak_cb.GetValue() is False
             assert not hasattr(sd, "lc_mode_choice")
         finally:
@@ -3934,6 +3980,168 @@ def test_v220_subtitles_proxy_sponsorblock_chat_timestamps_and_ytm(tmp_path: Pat
         lc_dlg.Destroy()
     finally:
         app.Destroy()
+
+
+def test_v230_session_verify_rotating_cookies_and_ytm_library(tmp_path: Path, monkeypatch) -> None:
+    import http.cookiejar
+    import json
+    import requests
+    import wx
+    from app.auth_service import AuthAndSubscriptionsService
+    from app.config import ConfigManager
+    from app.innertube_client import (
+        InnerTubeAuthClient,
+        SessionExpiredError,
+        load_cookies_txt_as_list,
+    )
+    from app.ui.account_dialog import AccountDialog
+    from app.ui.main_frame import MainFrame
+    from app.version import APP_VERSION
+    from app.youtube_service import YouTubeService
+
+    assert APP_VERSION == "2.3.0"
+
+    sess_file = tmp_path / "innertube_session.json"
+    ck_file = tmp_path / "cookies.txt"
+    monkeypatch.setattr("app.innertube_client.INNERTUBE_SESSION_FILE", sess_file)
+    monkeypatch.setattr("app.innertube_client.COOKIES_TXT_FILE", ck_file)
+    monkeypatch.setattr("app.auth_service.COOKIES_TXT_FILE", ck_file)
+    InnerTubeAuthClient._SESSION_CACHE.clear()
+
+    seed_cookies = [
+        {"domain": ".youtube.com", "path": "/", "secure": True, "expires": 1999999999, "name": "SAPISID", "value": "sap_seed"},
+        {"domain": ".youtube.com", "path": "/", "secure": True, "expires": 1999999999, "name": "__Secure-1PAPISID", "value": "sap1_seed"},
+        {"domain": ".youtube.com", "path": "/", "secure": True, "expires": 1999999999, "name": "__Secure-3PAPISID", "value": "sap3_seed"},
+        {"domain": ".youtube.com", "path": "/", "secure": True, "expires": 1999999999, "name": "SID", "value": "sid_seed"},
+        {"domain": ".youtube.com", "path": "/", "secure": True, "expires": 1999999999, "name": "SIDCC", "value": "old_sidcc"},
+        {"domain": ".youtube.com", "path": "/", "secure": True, "expires": 1999999999, "name": "__Secure-1PSIDCC", "value": "old_1p"},
+        {"domain": ".youtube.com", "path": "/", "secure": True, "expires": 1999999999, "name": "__Secure-3PSIDCC", "value": "old_3p"},
+    ]
+    it = InnerTubeAuthClient.from_cookies_list(seed_cookies, label="Test User (@test)")
+    it.save_session(cookies_list=seed_cookies)
+
+    cfg = ConfigManager(tmp_path / "cfg_v230.json")
+    cfg.set("language", "ru")
+    auth = AuthAndSubscriptionsService(cfg)
+    assert auth.has_saved_google_session() is True
+    assert auth.get_google_session_state() == "saved"
+
+    hdrs = it.get_auth_headers("https://music.youtube.com")
+    assert "SAPISIDHASH " in hdrs["Authorization"]
+    assert "SAPISID1PHASH " in hdrs["Authorization"]
+    assert "SAPISID3PHASH " in hdrs["Authorization"]
+
+    # 1. Rotating cookies merged from server response into memory + innertube_session.json + cookies.txt
+    jar = http.cookiejar.CookieJar()
+    for nm, val in (("SIDCC", "new_sidcc"), ("__Secure-1PSIDCC", "new_1p"), ("__Secure-3PSIDCC", "new_3p")):
+        jar.set_cookie(
+            http.cookiejar.Cookie(
+                version=0, name=nm, value=val, port=None, port_specified=False,
+                domain=".youtube.com", domain_specified=True, domain_initial_dot=True,
+                path="/", path_specified=True, secure=True, expires=2000000000,
+                discard=False, comment=None, comment_url=None, rest={},
+            )
+        )
+    fake_resp = type("_R", (), {"cookies": jar, "status_code": 200})()
+    changed = it.update_cookies_from_response(fake_resp)
+    assert set(changed) == {"SIDCC", "__Secure-1PSIDCC", "__Secure-3PSIDCC"}
+
+    reloaded = InnerTubeAuthClient.load_saved()
+    assert reloaded is not None
+    assert "SIDCC=new_sidcc" in reloaded.cookie_header
+    assert "__Secure-1PSIDCC=new_1p" in reloaded.cookie_header
+    assert "__Secure-3PSIDCC=new_3p" in reloaded.cookie_header
+    disk_json = json.loads(sess_file.read_text(encoding="utf-8"))
+    assert "__Secure-3PSIDCC=new_3p" in disk_json["cookie_header"]
+    txt_map = {c["name"]: c["value"] for c in load_cookies_txt_as_list(ck_file)}
+    assert txt_map["SIDCC"] == "new_sidcc" and txt_map["__Secure-3PSIDCC"] == "new_3p"
+
+    # 2. Session verification states: offline -> saved, guest -> expired, signed-in -> verified
+    def _raise_net(*_a, **_kw):
+        raise requests.Timeout("offline")
+
+    monkeypatch.setattr(requests, "post", _raise_net)
+    assert auth.verify_google_session() == "saved"
+
+    class _VerifyResp:
+        def __init__(self, status_code: int, payload: dict):
+            self.status_code = status_code
+            self._payload = payload
+            self.cookies = {}
+            self.headers = {}
+
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self):
+            return self._payload
+
+    monkeypatch.setattr(
+        requests,
+        "post",
+        lambda *_a, **_kw: _VerifyResp(
+            200,
+            {"responseContext": {"serviceTrackingParams": [{"service": "GFEEDBACK", "params": [{"key": "logged_in", "value": "0"}]}]}},
+        ),
+    )
+    assert auth.verify_google_session() == "expired"
+
+    monkeypatch.setattr(
+        requests,
+        "post",
+        lambda *_a, **_kw: _VerifyResp(
+            200,
+            {
+                "responseContext": {"serviceTrackingParams": [{"service": "GFEEDBACK", "params": [{"key": "logged_in", "value": "1"}]}]},
+                "actions": [{"openPopupAction": {"popup": {"multiPageMenuRenderer": {"header": {"activeAccountHeaderRenderer": {"accountName": {"simpleText": "Verified User"}}}}}}}],
+            },
+        ),
+    )
+    assert auth.verify_google_session() == "verified"
+
+    # 3. YTM Library missing sections / guest response raises SessionExpiredError instead of returning silent []
+    yt = YouTubeService(cfg)
+    monkeypatch.setattr(
+        yt,
+        "_post_ytm",
+        lambda *a, **kw: {
+            "responseContext": {"serviceTrackingParams": [{"service": "GFEEDBACK", "params": [{"key": "logged_in", "value": "0"}]}]},
+            "contents": {},
+        },
+    )
+    raised = False
+    try:
+        yt.fetch_ytm_browse_paged("FEmusic_library_landing", start=1, limit=25, auth_client=reloaded)
+    except SessionExpiredError:
+        raised = True
+    assert raised is True and reloaded.session_state == "expired"
+    assert MainFrame._is_ytm_personal_source({"kind": "ytm_liked"}) is True
+    assert MainFrame._is_ytm_personal_source({"kind": "ytm_browse", "browse_id": "FEmusic_library_landing"}) is True
+    assert MainFrame._is_ytm_personal_source({"kind": "ytm_browse", "browse_id": "FEmusic_home"}) is False
+
+    # 4. AccountDialog UI: real status text + accessible "Войти заново" button next to status
+    from app.i18n import i18n
+
+    i18n.set_language("ru")
+    app = wx.App(False)
+    try:
+        reloaded.session_state = "expired"
+        dlg = AccountDialog(None, cfg, auth)
+        try:
+            assert "истёк" in dlg.google_status_lbl.GetLabel().lower()
+            assert dlg.relogin_btn.IsShown() is True
+            assert dlg.relogin_btn.GetLabel() == "Войти заново"
+            assert dlg.grab_browser_btn.IsShown() is True
+
+            reloaded.session_state = "verified"
+            dlg._refresh_state()
+            assert "подтверждён" in dlg.google_status_lbl.GetLabel().lower()
+            assert dlg.relogin_btn.IsShown() is True
+        finally:
+            dlg.Destroy()
+    finally:
+        app.Destroy()
+
 
 
 

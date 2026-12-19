@@ -13,6 +13,19 @@
   <h1>What's New (Full Changelog) — AccessTube</h1>
   <p>Developer: <strong>Neyman Agayev</strong> (<a href="mailto:neyman.agayev@gmail.com">neyman.agayev@gmail.com</a>)</p>
 
+  <h2>Version 2.3.0 — AccessTube</h2>
+  <ul>
+    <li><strong>Smart Google / YouTube Music Session Verification &amp; Cookie Rotation:</strong>
+      <ul>
+        <li><strong>Automatic rotating cookie refresh:</strong> during normal YouTube and YouTube Music requests, updated cookies such as <code>SIDCC</code>, <code>__Secure-1PSIDCC</code>, and <code>__Secure-3PSIDCC</code> are captured from server responses and persisted into the saved session and <code>cookies.txt</code>, extending session lifetime without requiring frequent re-logins.</li>
+        <li><strong>Accurate account status:</strong> one lightweight verification request runs at startup (and when opening Account Settings) to clearly distinguish <em>"Account saved (not yet verified)"</em>, <em>"Sign-in verified"</em>, and <em>"Sign-in expired, re-authentication required"</em> (without false expiration when offline).</li>
+        <li><strong>Clear YouTube Music library messaging:</strong> if the server returns no library sections (or replies as a guest due to expired auth), AccessTube explains it clearly in speech and in a dialog instead of silently displaying an empty list.</li>
+        <li><strong>Accessible "Sign in again" button:</strong> placed directly next to the account status label inside <strong>Account &amp; Subscriptions</strong> for instant keyboard and screen-reader access.</li>
+      </ul>
+    </li>
+    <li><strong>Dedicated Network &amp; Proxy Tab (<code>Settings → Network &amp; Proxy</code>):</strong> proxy settings moved to a dedicated tab (all checkboxes unchecked by default), adding VPN compatibility options (Force <code>IPv4</code>, extra <code>yt-dlp</code> / <code>mpv</code> timeouts and auto-reconnect for WireGuard / <code>PORTAL WG</code>), Windows system proxy support, and manual <code>HTTP / HTTPS / SOCKS5</code> proxy with connectivity testing.</li>
+  </ul>
+
   <h2>Version 2.2.0 — AccessTube</h2>
   <ul>
     <li><strong>Out-of-the-Box Windows Startup Compatibility (Bundled Official <code>vulkan-1.dll</code>):</strong>
@@ -27,7 +40,7 @@
     <li><strong>SponsorBlock (Dedicated Settings Tab):</strong> new <strong>SponsorBlock</strong> tab supporting playback skipping, segment removal during downloads, and category checkboxes (all disabled by default).</li>
     <li><strong>YouTube Music Artist &amp; Album Links:</strong> added <strong>Open Artist</strong> and <strong>Open Album</strong> directly from any YTM track context menu.</li>
     <li><strong>Edit/Delete Own Comments &amp; Live Timestamps:</strong> edit or remove your own comments and replies, and jump straight to timestamps (e.g. <code>12:34</code>) detected inside video descriptions and comments.</li>
-    <li><strong>Network Proxy Support (HTTP / HTTPS / SOCKS5):</strong> configurable proxy settings with connectivity test in <strong>Settings → General</strong>, routed across YouTube, <code>yt-dlp</code>, <code>mpv</code>, YouTube Music, and <code>Microsoft Neural</code> TTS.</li>
+    <li><strong>Network Proxy Support (HTTP / HTTPS / SOCKS5):</strong> configurable proxy settings with connectivity test routed across YouTube, <code>yt-dlp</code>, <code>mpv</code>, YouTube Music, and <code>Microsoft Neural</code> TTS.</li>
     <li><strong>TTS Missing-Subtitles Fix:</strong> resolved the <code>not enough values to unpack (expected 3, got 0)</code> crash on videos without subtitles — AccessTube now cleanly explains that translation dubbing is unavailable because the video has no subtitles.</li>
   </ul>
 

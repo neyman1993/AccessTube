@@ -875,5 +875,20 @@
   "settings.proxy_test_ok": "Proxy connection succeeded ({info}).",
   "settings.proxy_test_err": "Proxy test failed: {error}",
   "live_chat.hide_bg_btn": "إخفاء في الخلفية",
-  "live_chat.close_btn": "إغلاق الدردشة"
+  "live_chat.close_btn": "إغلاق الدردشة",
+  "settings.tab.network": "الشبكة والوكيل",
+  "settings.net_hint": "خيارات الشبكة للشبكات الافتراضية (مثل WireGuard / PORTAL WG) أو الوكيل. جميع الخانات غير محددة افتراضياً.",
+  "settings.net_box": "توافق الشبكة (VPN والمهل الزمنية)",
+  "settings.net_force_ipv4": "فرض اتصال IPv4 (يساعد عند انقطاع الاتصال عبر VPN أو IPv6)",
+  "settings.net_resilient_retries": "ثبات إضافي للبث والتنزيل (مهل أطول وإعادة اتصال تلقائي)",
+  "settings.net_use_system_proxy": "استخدام وكيل نظام Windows (عند تعطيل الوكيل اليدوي أدناه)",
+  "settings.proxy_need_config": "فعّل الوكيل اليدوي وأدخل المضيف أو حدد «استخدام وكيل نظام Windows» (تأكد من ضبط وكيل النظام).",
+  "account.google_relogin": "تسجيل الدخول مجدداً",
+  "account.google_status_verified": "الحالة: تم التحقق من تسجيل الدخول ({info})",
+  "account.google_status_saved": "الحالة: الحساب محفوظ ({info}) — لم يتم التحقق من الجلسة بعد",
+  "account.google_status_expired": "الحالة: انتهت صلاحية الدخول، يلزم تسجيل الدخول مجدداً ({info})",
+  "account.msg_session_expired": "انتهت جلسة Google/YouTube، يرجى تسجيل الدخول مجدداً (الحساب والاشتراكات ← تسجيل الدخول مجدداً).",
+  "msg.session_expired_short": "انتهت الجلسة، يرجى تسجيل الدخول مجدداً.",
+  "msg.ytm_library_expired_prompt": "لم يُرجع الخادم أقسام مكتبة YouTube Music: انتهت الجلسة أو يتم التعامل معك كزائر.\n\nهل تريد فتح نافذة الحساب والاشتراكات للضغط على «تسجيل الدخول مجدداً»؟",
+  "msg.ytm_library_no_sections": "لا توجد أقسام لمكتبة YouTube Music في رد الخادم. قد تكون المكتبة فارغة أو تحتاج لتحديث الجلسة (الحساب والاشتراكات ← تسجيل الدخول مجدداً)."
 }
