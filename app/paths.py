@@ -208,20 +208,28 @@ def get_pe_exported_symbols(dll_path: Path, require_64bit: bool | None = None) -
 
 def _find_default_vulkan_dll() -> Path | None:
     """Locate the vulkan-1.dll Windows would normally resolve (bin/, app dir, System32, PATH)."""
-    for base in (BIN_DIR, APP_DIR):
-        cand = base / "vulkan-1.dll"
-        if cand.is_file():
-            return cand
-    if sys.platform != "win32":
-        return None
-    import ctypes
+    search_dirs: list[Path] = [BIN_DIR, APP_DIR]
+    if sys.platform == "win32":
+        win_root = Path(os.environ.get("SystemRoot") or os.environ.get("WINDIR") or r"C:\Windows")
+        search_dirs.extend([win_root / "System32", win_root])
+    for p in os.environ.get("PATH", "").split(os.pathsep):
+        if p:
+            search_dirs.append(Path(p))
 
-    buf = ctypes.create_unicode_buffer(1024)
-    n = ctypes.windll.kernel32.SearchPathW(None, "vulkan-1.dll", None, len(buf), buf, None)
-    if n:
-        p = Path(buf.value)
-        if p.is_file():
-            return p
+    try:
+        deps_resolved = BIN_DEPS_DIR.resolve()
+    except OSError:
+        deps_resolved = BIN_DEPS_DIR
+
+    for d in search_dirs:
+        cand = d / "vulkan-1.dll"
+        if cand.is_file():
+            try:
+                if cand.resolve().parent == deps_resolved:
+                    continue
+            except OSError:
+                pass
+            return cand
     return None
 
 

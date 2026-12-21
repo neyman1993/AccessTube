@@ -72,7 +72,16 @@ jobs:
           Remove-Item -Recurse -Force _tmp
 
       - name: Run unit tests
-        run: python -m pytest tests/test_core.py -v
+        shell: pwsh
+        run: |
+          python -m pytest tests/test_core.py -v --tb=short 2>&1 | Tee-Object -FilePath _pytest.log
+          $rc = $LASTEXITCODE
+          if ($rc -ne 0) {
+            $tail = (Get-Content _pytest.log -Tail 30) -join "`n"
+            $escaped = $tail -replace '%','%25' -replace "`r",'' -replace "`n",'%0A'
+            Write-Host "::error::$escaped"
+            exit $rc
+          }
 
       - name: Read app version metadata
         id: meta
