@@ -13,6 +13,11 @@
   <h1>Yenilikler (Tüm Sürümler) — AccessTube</h1>
   <p>Geliştirici: <strong>Neyman Agayev</strong> (<a href="mailto:neyman.agayev@gmail.com">neyman.agayev@gmail.com</a>)</p>
 
+  <h2>Sürüm 2.3.1 — AccessTube</h2>
+  <ul>
+    <li><strong>Eski Sistem <code>vulkan-1.dll</code> Bulunan Bilgisayarlarda Başlatma Düzeltmesi (<code>bin\libmpv-2.dll</code> içinde <code>vkGetPhysicalDeviceProperties2</code> hatası):</strong> AccessTube artık bulunan <code>vulkan-1.dll</code> dosyasının PE dışa aktarım tablosunu belleğe almadan disk üzerinden doğrular. Güncel Vulkan 1.1+ sürücülerinde sistem dosyası kullanılmaya devam eder; eksik veya eski (Vulkan 1.0) sürümlerde ise dahili imzalı <code>bin/deps/vulkan-1.dll</code> otomatik olarak önceden yüklenir.</li>
+  </ul>
+
   <h2>Sürüm 2.3.0 — AccessTube</h2>
   <ul>
     <li><strong>Akıllı Google / YouTube Music Oturum Kontrolü ve Çerez Yenileme:</strong>

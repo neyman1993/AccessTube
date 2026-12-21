@@ -14,6 +14,11 @@
   <h1>История изменений (Что нового) — AccessTube</h1>
   <p>Разработчик: <strong>Neyman Agayev</strong> (<a href="mailto:neyman.agayev@gmail.com">neyman.agayev@gmail.com</a>)</p>
 
+  <h2>Версия 2.3.1 — AccessTube</h2>
+  <ul>
+    <li><strong>Исправлен запуск при устаревшем системном <code>vulkan-1.dll</code> (ошибка <code>vkGetPhysicalDeviceProperties2</code> в <code>bin\libmpv-2.dll</code>):</strong> перед загрузкой плеера программа проверяет PE-экспорты найденного <code>vulkan-1.dll</code> прямо с диска. На современных ПК (Vulkan 1.1+) работает родной системный файл Windows; если же <code>vulkan-1.dll</code> отсутствует или устарел (Vulkan 1.0), автоматически предзагружается встроенный подписанный <code>bin/deps/vulkan-1.dll</code>.</li>
+  </ul>
+
   <h2>Версия 2.3.0 — AccessTube</h2>
   <ul>
     <li><strong>Умный контроль входа в Google / YouTube Music и продление сессии:</strong>

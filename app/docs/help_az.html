@@ -111,12 +111,12 @@
     <li><strong>Şəbəkə və Proksi (<code>Tənzimləmələr → Şəbəkə və Proksi</code>):</strong> bütün xanaları susmaya görə söndürülmüş ayrı vərəq; VPN (WireGuard / <code>PORTAL WG</code>) uyğunluğu üçün məcburi <code>IPv4</code>, artırılmış gözləmə müddəti / yenidən qoşulma, Windows sistem proksisi və yoxlamalı əl ilə <code>HTTP / HTTPS / SOCKS5</code> proksi təqdim edir.</li>
   </ul>
 
-  <h2>9. Yeniləmələr, Hesab Statusu, Başlanğıc Uyğunluğu və 2.3.0 Yenilikləri</h2>
+  <h2>9. Yeniləmələr, Hesab Statusu, Başlanğıc Uyğunluğu və 2.3.1 Yenilikləri</h2>
   <ul>
     <li><strong>Hesab və Abunəliklər</strong> pəncərəsində sessiyanın real vəziyyəti (<em>Hesab saxlanılıb</em>, <em>Giriş təsdiqləndi</em> və ya <em>Girişin vaxtı bitib, yenidən daxil olmaq tələb olunur</em>) və dərhal yanında <strong>Yenidən daxil ol</strong> düyməsi göstərilir. Dəyişən cookie-lər (<code>SIDCC</code>, <code>__Secure-1PSIDCC</code>, <code>__Secure-3PSIDCC</code>) istifadə zamanı avtomatik yenilənir və YTM kitabxanasında bölmələr gəlmədikdə səsli xəbərdarlıq verilir.</li>
     <li><strong>Tənzimləmələr → Yeniləmələr və Komponentlər</strong> bölməsindən AccessTube, <code>yt-dlp</code> və köməkçi mühərriklər yenilənir və <code>bin/</code> daxilində açılır.</li>
-    <li>Paketə rəqəmsal imzalı rəsmi ehtiyat <strong><code>vulkan-1.dll</code></strong> (<code>bin/deps/</code>, LunarG) daxildir: Vulkan drayveri olmayan Windows sistemlərində belə proqram dərhal işə düşür (mövcud drayverlərdə sistem faylı işləyir). Başqa DLL çatışmadıqda <code>error.log</code> dəqiq adını yazır; altyazısı olmayan videolarda TTS səbəbi aydın bildirir.</li>
+    <li>Paketə rəqəmsal imzalı rəsmi ehtiyat <strong><code>vulkan-1.dll</code></strong> (<code>bin/deps/</code>, LunarG) daxildir: yükləmədən əvvəl sistemdəki <code>vulkan-1.dll</code>-in eksport cədvəli diskdən yoxlanılır — müasir sistemlərdə doğma fayl işləyir, çatışmayan və ya köhnə Vulkan 1.0 sistemlərində (<code>vkGetPhysicalDeviceProperties2</code> xətası daxil) daxili <code>bin/deps/vulkan-1.dll</code> avtomatik ön-yüklənir. Başqa DLL çatışmadıqda <code>error.log</code> dəqiq adını yazır; altyazısı olmayan videolarda TTS səbəbi aydın bildirir.</li>
   </ul>
-  <p><strong>2.3.0 yenilikləri:</strong> ayrı <strong>Şəbəkə və Proksi</strong> vərəqi (<code>IPv4</code>, VPN/<code>PORTAL WG</code> davamlılığı, sistem və əl ilə proksi — hamısı susmaya görə söndürülüb), dəyişən cookie-lərin avtomatik yenilənməsi, başlanğıcda giriş yoxlaması, statusun yanında <strong>Yenidən daxil ol</strong> düyməsi və YTM kitabxanası üçün aydın bildiriş.</p>
+  <p><strong>2.3.0 / 2.3.1 yenilikləri:</strong> ağıllı <code>vulkan-1.dll</code> PE eksport yoxlaması, ayrı <strong>Şəbəkə və Proksi</strong> vərəqi (<code>IPv4</code>, VPN/<code>PORTAL WG</code> davamlılığı, sistem və əl ilə proksi — hamısı susmaya görə söndürülüb), dəyişən cookie-lərin avtomatik yenilənməsi, başlanğıcda giriş yoxlaması, statusun yanında <strong>Yenidən daxil ol</strong> düyməsi və YTM kitabxanası üçün aydın bildiriş.</p>
 </body>
 </html>

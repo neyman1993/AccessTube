@@ -3662,9 +3662,16 @@ def test_vulkan_fallback_and_pe_diagnostics(tmp_path: Path, monkeypatch) -> None
     from app import paths as paths_mod
 
     libmpv = paths_mod.BIN_DIR / "libmpv-2.dll"
+    deps_vk = paths_mod.BIN_DEPS_DIR / "vulkan-1.dll"
+    req_syms: list[str] = ["vkGetPhysicalDeviceProperties2"]
     if libmpv.is_file():
         imps = [x.lower() for x in paths_mod.get_pe_imported_dlls(libmpv)]
         assert "vulkan-1.dll" in imps
+        req_syms = paths_mod.get_pe_imported_symbols(libmpv, "vulkan-1.dll")
+        assert "vkGetPhysicalDeviceProperties2" in req_syms
+        if deps_vk.is_file():
+            exp_deps = paths_mod.get_pe_exported_symbols(deps_vk, require_64bit=True)
+            assert set(req_syms).issubset(exp_deps)
         assert paths_mod.diagnose_dll_dependencies(libmpv) == []
 
     fake_deps = tmp_path / "deps"
@@ -3678,20 +3685,43 @@ def test_vulkan_fallback_and_pe_diagnostics(tmp_path: Path, monkeypatch) -> None
     calls: list[str] = []
     added_dirs: list[str] = []
 
-    def _fake_windll(name: str):
-        calls.append(name)
-        if name == "vulkan-1.dll":
-            raise FileNotFoundError("no system vulkan")
-        return object()
-
-    monkeypatch.setattr(ctypes, "WinDLL", _fake_windll)
+    monkeypatch.setattr(ctypes, "WinDLL", lambda name: calls.append(name) or object())
     monkeypatch.setattr(paths_mod.os, "add_dll_directory", lambda d: added_dirs.append(d), raising=False)
-    monkeypatch.setenv("PATH", r"C:\Windows\System32")
 
+    # Case 1: No system vulkan-1.dll found -> falls back to bin/deps/vulkan-1.dll
+    monkeypatch.setattr(paths_mod, "_find_default_vulkan_dll", lambda: None)
+    monkeypatch.setenv("PATH", r"C:\Windows\System32")
     paths_mod._ensure_vulkan_runtime_fallback()
-    assert calls == ["vulkan-1.dll", str(fake_vk)]
+    assert calls == [str(fake_vk)]
     assert added_dirs == [str(fake_deps)]
     assert paths_mod.os.environ["PATH"].split(paths_mod.os.pathsep)[0] == str(fake_deps)
+
+    # Case 2: Outdated system vulkan-1.dll (e.g. Vulkan 1.0 lacking vkGetPhysicalDeviceProperties2)
+    # -> MUST NOT load the old DLL via WinDLL; pre-loads bin/deps/vulkan-1.dll instead
+    old_sys_vk = tmp_path / "old_sys_vulkan-1.dll"
+    old_sys_vk.write_bytes(b"MZ")
+    calls.clear()
+    added_dirs.clear()
+    monkeypatch.setattr(paths_mod, "_find_default_vulkan_dll", lambda: old_sys_vk)
+    monkeypatch.setattr(paths_mod, "get_pe_exported_symbols", lambda p, require_64bit=None: {"vkGetInstanceProcAddr"})
+    monkeypatch.setenv("PATH", r"C:\Windows\System32")
+    paths_mod._ensure_vulkan_runtime_fallback()
+    assert calls == [str(fake_vk)]
+    assert added_dirs == [str(fake_deps)]
+
+    # Case 3: Modern system vulkan-1.dll exports all required symbols
+    # -> uses native system DLL without exposing or preloading bin/deps/vulkan-1.dll
+    modern_sys_vk = tmp_path / "modern_sys_vulkan-1.dll"
+    modern_sys_vk.write_bytes(b"MZ")
+    calls.clear()
+    added_dirs.clear()
+    monkeypatch.setattr(paths_mod, "_find_default_vulkan_dll", lambda: modern_sys_vk)
+    monkeypatch.setattr(paths_mod, "get_pe_exported_symbols", lambda p, require_64bit=None: set(req_syms))
+    monkeypatch.setenv("PATH", r"C:\Windows\System32")
+    paths_mod._ensure_vulkan_runtime_fallback()
+    assert calls == [str(modern_sys_vk)]
+    assert added_dirs == []
+    assert paths_mod.os.environ["PATH"] == r"C:\Windows\System32"
 
     # _describe_startup_failure appends missing DLL details when diagnose detects one
     monkeypatch.setattr(paths_mod, "diagnose_dll_dependencies", lambda _p=None: ["vulkan-1.dll"])
@@ -3999,7 +4029,7 @@ def test_v230_session_verify_rotating_cookies_and_ytm_library(tmp_path: Path, mo
     from app.version import APP_VERSION
     from app.youtube_service import YouTubeService
 
-    assert APP_VERSION == "2.3.0"
+    assert tuple(int(p) for p in APP_VERSION.split(".")) >= (2, 3, 1)
 
     sess_file = tmp_path / "innertube_session.json"
     ck_file = tmp_path / "cookies.txt"

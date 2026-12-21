@@ -1,4 +1,9 @@
 [lang:ru]
+### Что нового в версии 2.3.1 (**AccessTube**):
+- **Исправлен запуск на ПК со старым системным `vulkan-1.dll` (ошибка `vkGetPhysicalDeviceProperties2` в `bin\libmpv-2.dll`)**:
+  - Перед загрузкой `libmpv-2.dll` программа теперь проверяет таблицу экспортов системного/найденного `vulkan-1.dll` прямо с диска (без предварительной загрузки старой библиотеки в память) и сверяет её со всеми функциями, которые требует `libmpv-2.dll`
+  - На ПК с современным драйвером (Vulkan 1.1+) по-прежнему используется родной системный `vulkan-1.dll`; если же `vulkan-1.dll` отсутствует или устарел (Vulkan 1.0 без `vkGetPhysicalDeviceProperties2`), программа автоматически предзагружает встроенный подписанный `bin/deps/vulkan-1.dll`
+
 ### Что нового в версии 2.3.0 (**AccessTube**):
 - **Умный контроль входа в Google / YouTube Music и продление сессии**:
   - **Автообновление вращающихся cookies**: при обычных запросах к YouTube и YouTube Music обновлённые `SIDCC`, `__Secure-1PSIDCC`, `__Secure-3PSIDCC` и смежные cookies автоматически забираются из ответов сервера и сохраняются в сессию и `cookies.txt`, заметно продлевая срок жизни входа
@@ -72,6 +77,11 @@
 - **Умные загрузки и опции истории**: автоматический пропуск уже скачанных видео (`download_archive`), а также выключенные по умолчанию опции вшивания обложки/тегов и синхронизации истории просмотров с YouTube
 
 [lang:tr]
+### Sürüm 2.3.1 yenilikleri (**AccessTube**):
+- **Eski Sistem `vulkan-1.dll` Bulunan Bilgisayarlarda Başlatma Düzeltmesi (`bin\libmpv-2.dll` içinde `vkGetPhysicalDeviceProperties2` hatası)**:
+  - `libmpv-2.dll` yüklenmeden önce bulunan `vulkan-1.dll` dosyasının dışa aktarım (export) tablosu belleğe yüklenmeden doğrudan disk üzerinden denetlenir ve `libmpv-2.dll` gereksinimleriyle karşılaştırılır
+  - Güncel sürücülü bilgisayarlarda (Vulkan 1.1+) yerel sistem `vulkan-1.dll` kullanılmaya devam eder; sistemde hiç yoksa veya sürümü eskiyse (Vulkan 1.0 / `vkGetPhysicalDeviceProperties2` eksikse) dahili imzalı `bin/deps/vulkan-1.dll` otomatik olarak öncelikli yüklenir
+
 ### Sürüm 2.3.0 yenilikleri (**AccessTube**):
 - **Akıllı Google / YouTube Music Oturum Kontrolü ve Çerez Yenileme**:
   - **Dönen çerezlerin otomatik güncellenmesi**: normal YouTube ve YouTube Music istekleri sırasında sunucudan gelen güncel `SIDCC`, `__Secure-1PSIDCC`, `__Secure-3PSIDCC` değerleri oturuma ve `cookies.txt` dosyasına kaydedilerek oturum ömrü uzatılır
@@ -145,6 +155,11 @@
 - **İndirme Arşivi, Kapak/Etiket ve Geçmiş Eşitleme**: indirilenleri atlama ve varsayılan kapalı etiket/kapak gömme ile YouTube izleme geçmişi eşitleme seçenekleri
 
 [lang:en]
+### What's new in v2.3.1 (**AccessTube**):
+- **Fixed Startup on PCs with Outdated System `vulkan-1.dll` (`vkGetPhysicalDeviceProperties2` entry point error in `bin\libmpv-2.dll`)**:
+  - Before loading `libmpv-2.dll`, AccessTube now inspects the PE export table of any resolved `vulkan-1.dll` on disk (without mapping an older DLL into process memory) against all Vulkan symbols required by `libmpv-2.dll`
+  - Systems with a modern GPU driver (Vulkan 1.1+) keep using the native system `vulkan-1.dll`; when `vulkan-1.dll` is missing or outdated (Vulkan 1.0 lacking `vkGetPhysicalDeviceProperties2`), the bundled signed `bin/deps/vulkan-1.dll` is pre-loaded automatically
+
 ### What's new in v2.3.0 (**AccessTube**):
 - **Smart Google / YouTube Music Session Verification & Cookie Rotation**:
   - **Automatic rotating cookie refresh**: updated `SIDCC`, `__Secure-1PSIDCC`, and `__Secure-3PSIDCC` cookies returned by YouTube and YouTube Music responses are automatically merged into the saved session and `cookies.txt` to extend sign-in longevity
@@ -218,6 +233,11 @@
 - **Download Archive Skip & Opt-In Tags / History Sync**: skips already-downloaded videos, plus off-by-default metadata/cover embedding and YouTube Watch History sync
 
 [lang:az]
+### 2.3.1 versiyasındakı yeniliklər (**AccessTube**):
+- **Köhnə Sistem `vulkan-1.dll` Olan Kompüterlərdə Başlanğıc Düzəlişi (`bin\libmpv-2.dll`-də `vkGetPhysicalDeviceProperties2` xətası)**:
+  - `libmpv-2.dll` yüklənməzdən əvvəl tapılan `vulkan-1.dll` faylının eksport cədvəli yaddaşa yüklənmədən birbaşa diskdən yoxlanılır və `libmpv-2.dll` tələbləri ilə müqayisə edilir
+  - Müasir drayverli kompüterlərdə (Vulkan 1.1+) sistemin öz `vulkan-1.dll` faylı işləməyə davam edir; fayl yoxdursa və ya köhnədirsə (Vulkan 1.0 / `vkGetPhysicalDeviceProperties2` çatışmırsa) daxili imzalı `bin/deps/vulkan-1.dll` avtomatik ön-yüklənir
+
 ### 2.3.0 versiyasındakı yeniliklər (**AccessTube**):
 - **Ağıllı Google / YouTube Music Sessiya Yoxlaması və Cookie Yenilənməsi**:
   - **Dəyişən cookie-lərin avtomatik yenilənməsi**: normal YouTube və YouTube Music sorğuları zamanı serverdən gələn yeni `SIDCC`, `__Secure-1PSIDCC`, `__Secure-3PSIDCC` dəyərləri sessiyaya və `cookies.txt` faylına yazılaraq girişin ömrünü uzadır

@@ -13,6 +13,11 @@
   <h1>What's New (Full Changelog) — AccessTube</h1>
   <p>Developer: <strong>Neyman Agayev</strong> (<a href="mailto:neyman.agayev@gmail.com">neyman.agayev@gmail.com</a>)</p>
 
+  <h2>Version 2.3.1 — AccessTube</h2>
+  <ul>
+    <li><strong>Fixed Startup on PCs with Outdated System <code>vulkan-1.dll</code> (<code>vkGetPhysicalDeviceProperties2</code> error in <code>bin\libmpv-2.dll</code>):</strong> AccessTube now verifies the PE export table of any resolved <code>vulkan-1.dll</code> on disk before loading it. Systems with modern Vulkan 1.1+ drivers still use Windows' native DLL, while PCs with missing or outdated Vulkan 1.0 loaders automatically pre-load the bundled signed <code>bin/deps/vulkan-1.dll</code>.</li>
+  </ul>
+
   <h2>Version 2.3.0 — AccessTube</h2>
   <ul>
     <li><strong>Smart Google / YouTube Music Session Verification &amp; Cookie Rotation:</strong>

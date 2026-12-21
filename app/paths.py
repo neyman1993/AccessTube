@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import sys
 from pathlib import Path
+from typing import Any
 
 
 def get_app_dir() -> Path:
@@ -60,54 +61,27 @@ def ensure_portable_dirs() -> None:
         d.mkdir(parents=True, exist_ok=True)
 
 
-def _ensure_vulkan_runtime_fallback() -> None:
-    """Expose bundled bin/deps/vulkan-1.dll only if Windows cannot already load vulkan-1.dll."""
-    if sys.platform != "win32":
-        return
-    fallback_dll = BIN_DEPS_DIR / "vulkan-1.dll"
-    if not fallback_dll.is_file():
-        return
-    import ctypes
-
-    try:
-        ctypes.WinDLL("vulkan-1.dll")
-        return
-    except OSError:
-        pass
-
-    if hasattr(os, "add_dll_directory"):
-        try:
-            os.add_dll_directory(str(BIN_DEPS_DIR))
-        except OSError:
-            pass
-    dep_str = str(BIN_DEPS_DIR)
-    cur_path = os.environ.get("PATH", "")
-    if dep_str not in cur_path.split(os.pathsep):
-        os.environ["PATH"] = f"{dep_str}{os.pathsep}{cur_path}" if cur_path else dep_str
-    try:
-        ctypes.WinDLL(str(fallback_dll))
-    except OSError:
-        pass
-
-
-def get_pe_imported_dlls(dll_path: Path) -> list[str]:
-    """Return static PE DLL import names for diagnostics on Windows DLL load failures."""
+def _parse_pe_layout(data: bytes) -> tuple[bool, int, Any] | None:
+    """Return (is_64bit, data_directory_offset, rva_to_off_fn) for a valid PE file."""
     import struct
 
-    data = dll_path.read_bytes()
     if len(data) < 0x40 or data[:2] != b"MZ":
-        return []
+        return None
     e_lfanew = struct.unpack_from("<I", data, 0x3C)[0]
     if e_lfanew + 24 > len(data) or data[e_lfanew : e_lfanew + 4] != b"PE\x00\x00":
-        return []
+        return None
     _, num_sections, _, _, _, opt_size, _ = struct.unpack_from("<HHIIIHH", data, e_lfanew + 4)
     opt_off = e_lfanew + 24
+    if opt_off + opt_size > len(data):
+        return None
     magic = struct.unpack_from("<H", data, opt_off)[0]
-    dd_off = opt_off + (112 if magic == 0x20B else 96)
-    imp_rva, _ = struct.unpack_from("<II", data, dd_off + 8)
-    if not imp_rva:
-        return []
+    if magic not in (0x10B, 0x20B):
+        return None
+    is_64 = magic == 0x20B
+    dd_off = opt_off + (112 if is_64 else 96)
     sec_off = opt_off + opt_size
+    if sec_off + num_sections * 40 > len(data):
+        return None
     sections = [struct.unpack_from("<8sIIII", data, sec_off + i * 40)[1:5] for i in range(num_sections)]
 
     def _rva_to_off(rva: int) -> int | None:
@@ -115,6 +89,22 @@ def get_pe_imported_dlls(dll_path: Path) -> list[str]:
             if va <= rva < va + max(vsize, rsize):
                 return rptr + (rva - va)
         return None
+
+    return is_64, dd_off, _rva_to_off
+
+
+def get_pe_imported_dlls(dll_path: Path) -> list[str]:
+    """Return static PE DLL import names for diagnostics on Windows DLL load failures."""
+    import struct
+
+    data = dll_path.read_bytes()
+    parsed = _parse_pe_layout(data)
+    if parsed is None:
+        return []
+    _is_64, dd_off, _rva_to_off = parsed
+    imp_rva, _ = struct.unpack_from("<II", data, dd_off + 8)
+    if not imp_rva:
+        return []
 
     dlls: list[str] = []
     off = _rva_to_off(imp_rva)
@@ -129,6 +119,166 @@ def get_pe_imported_dlls(dll_path: Path) -> list[str]:
                 dlls.append(data[noff:end].decode("ascii", "replace"))
         off += 20
     return dlls
+
+
+def get_pe_imported_symbols(dll_path: Path, target_dll: str) -> list[str]:
+    """Return static PE imported function names from a specific DLL (e.g. vulkan-1.dll)."""
+    import struct
+
+    data = dll_path.read_bytes()
+    parsed = _parse_pe_layout(data)
+    if parsed is None:
+        return []
+    is_64, dd_off, _rva_to_off = parsed
+    imp_rva, _ = struct.unpack_from("<II", data, dd_off + 8)
+    if not imp_rva:
+        return []
+
+    target_low = target_dll.strip().lower()
+    syms: list[str] = []
+    off = _rva_to_off(imp_rva)
+    step = 8 if is_64 else 4
+    fmt = "<Q" if is_64 else "<I"
+    ord_mask = (1 << 63) if is_64 else (1 << 31)
+    while off is not None and off + 20 <= len(data):
+        ilt, ts, fc, name_rva, ft = struct.unpack_from("<IIIII", data, off)
+        if not (ilt or ts or fc or name_rva or ft):
+            break
+        noff = _rva_to_off(name_rva)
+        if noff is not None:
+            end = data.find(b"\x00", noff)
+            dname = data[noff:end].decode("ascii", "replace").lower() if end != -1 else ""
+            if dname == target_low:
+                thunk_off = _rva_to_off(ilt or ft)
+                while thunk_off is not None and thunk_off + step <= len(data):
+                    val = struct.unpack_from(fmt, data, thunk_off)[0]
+                    if val == 0:
+                        break
+                    if not (val & ord_mask):
+                        hno = _rva_to_off(val & 0x7FFFFFFF)
+                        if hno is not None and hno + 2 < len(data):
+                            sym_end = data.find(b"\x00", hno + 2)
+                            if sym_end != -1:
+                                syms.append(data[hno + 2 : sym_end].decode("ascii", "replace"))
+                    thunk_off += step
+        off += 20
+    return syms
+
+
+def get_pe_exported_symbols(dll_path: Path, require_64bit: bool | None = None) -> set[str]:
+    """Return exported function names of a PE DLL from disk without loading it into memory."""
+    import struct
+
+    data = dll_path.read_bytes()
+    parsed = _parse_pe_layout(data)
+    if parsed is None:
+        return set()
+    is_64, dd_off, _rva_to_off = parsed
+    if require_64bit is not None and is_64 != require_64bit:
+        return set()
+    exp_rva, _ = struct.unpack_from("<II", data, dd_off)
+    if not exp_rva:
+        return set()
+    exp_off = _rva_to_off(exp_rva)
+    if exp_off is None or exp_off + 40 > len(data):
+        return set()
+    _ch, _ts, _maj, _min, _nm, _base, _nof, num_names, _aof, names_rva, _aono = struct.unpack_from(
+        "<IIHHIIIIIII", data, exp_off
+    )
+    if not num_names or not names_rva:
+        return set()
+    names_off = _rva_to_off(names_rva)
+    if names_off is None:
+        return set()
+
+    exports: set[str] = set()
+    limit = min(num_names, 50000)
+    for i in range(limit):
+        entry_off = names_off + i * 4
+        if entry_off + 4 > len(data):
+            break
+        n_rva = struct.unpack_from("<I", data, entry_off)[0]
+        noff = _rva_to_off(n_rva)
+        if noff is not None:
+            end = data.find(b"\x00", noff)
+            if end != -1:
+                exports.add(data[noff:end].decode("ascii", "replace"))
+    return exports
+
+
+def _find_default_vulkan_dll() -> Path | None:
+    """Locate the vulkan-1.dll Windows would normally resolve (bin/, app dir, System32, PATH)."""
+    for base in (BIN_DIR, APP_DIR):
+        cand = base / "vulkan-1.dll"
+        if cand.is_file():
+            return cand
+    if sys.platform != "win32":
+        return None
+    import ctypes
+
+    buf = ctypes.create_unicode_buffer(1024)
+    n = ctypes.windll.kernel32.SearchPathW(None, "vulkan-1.dll", None, len(buf), buf, None)
+    if n:
+        p = Path(buf.value)
+        if p.is_file():
+            return p
+    return None
+
+
+def _ensure_vulkan_runtime_fallback() -> None:
+    """Use native vulkan-1.dll if present and modern; otherwise pre-load bin/deps/vulkan-1.dll."""
+    if sys.platform != "win32":
+        return
+    fallback_dll = BIN_DEPS_DIR / "vulkan-1.dll"
+    if not fallback_dll.is_file():
+        return
+    import ctypes
+    import struct
+
+    libmpv = BIN_DIR / "libmpv-2.dll"
+    required_syms: set[str] = set()
+    if libmpv.is_file():
+        try:
+            required_syms = set(get_pe_imported_symbols(libmpv, "vulkan-1.dll"))
+        except Exception:
+            required_syms = set()
+    if not required_syms:
+        required_syms = {"vkGetPhysicalDeviceProperties2"}
+
+    want_64 = struct.calcsize("P") == 8
+    cand = _find_default_vulkan_dll()
+    if cand is not None:
+        try:
+            cand_resolved = cand.resolve()
+            fb_resolved = fallback_dll.resolve()
+        except OSError:
+            cand_resolved = cand
+            fb_resolved = fallback_dll
+        if cand_resolved != fb_resolved:
+            try:
+                exports = get_pe_exported_symbols(cand, require_64bit=want_64)
+            except Exception:
+                exports = set()
+            if required_syms.issubset(exports):
+                try:
+                    ctypes.WinDLL(str(cand))
+                    return
+                except OSError:
+                    pass
+
+    if hasattr(os, "add_dll_directory"):
+        try:
+            os.add_dll_directory(str(BIN_DEPS_DIR))
+        except OSError:
+            pass
+    dep_str = str(BIN_DEPS_DIR)
+    cur_path = os.environ.get("PATH", "")
+    if dep_str not in cur_path.split(os.pathsep):
+        os.environ["PATH"] = f"{dep_str}{os.pathsep}{cur_path}" if cur_path else dep_str
+    try:
+        ctypes.WinDLL(str(fallback_dll))
+    except OSError:
+        pass
 
 
 def diagnose_dll_dependencies(dll_path: Path | None = None) -> list[str]:
