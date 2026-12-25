@@ -3,7 +3,9 @@ __pycache__/
 build/
 dist*/
 bin/
+x86/
 *.spec
+!AccessTube.spec
 data/
 downloads/
 ytdlp_ext/

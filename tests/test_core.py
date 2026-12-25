@@ -4389,6 +4389,99 @@ def test_v232_auto_restart_unwinds_modals_and_no_timeout_wait(tmp_path: Path, mo
         app.Destroy()
 
 
+def test_v233_dual_arch_updater_and_spec_paths(monkeypatch) -> None:
+    """Verify bitness-aware asset selection in app_updater, engine_updater, AccessTube.spec, and workflow."""
+    import sys
+    from pathlib import Path
+    from app.app_updater import _is_x86_asset_name, _select_release_asset_url, check_app_updates
+    from app.engine_updater import check_libmpv_update, check_quickjs_update
+
+    # 1. Asset filename classification handles x86 / win32 / 32bit cleanly vs x86_64 / x64
+    assert _is_x86_asset_name("AccessTube_x86.zip") is True
+    assert _is_x86_asset_name("AccessTube-win32.zip") is True
+    assert _is_x86_asset_name("AccessTube-32bit.exe") is True
+    assert _is_x86_asset_name("AccessTube-windows-x64.zip") is False
+    assert _is_x86_asset_name("AccessTube.zip") is False
+    assert _is_x86_asset_name("qjs-windows-x86_64.exe") is False
+
+    # Even if x86 asset appears first in the release list, 64-bit picks non-x86 and 32-bit picks x86
+    mixed_assets = [
+        ("AccessTube_x86.zip", "https://example.invalid/AccessTube_x86.zip"),
+        ("AccessTube-windows-x64.zip", "https://example.invalid/AccessTube-windows-x64.zip"),
+    ]
+    assert _select_release_asset_url(mixed_assets, is_64bit=True).endswith("AccessTube-windows-x64.zip")
+    assert _select_release_asset_url(mixed_assets, is_64bit=False).endswith("AccessTube_x86.zip")
+
+    # 2. check_app_updates honors sys.maxsize bitness
+    class _FakeRelResp:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return [
+                {
+                    "tag_name": "v9.9.9",
+                    "draft": False,
+                    "prerelease": False,
+                    "html_url": "https://example.invalid/v9.9.9",
+                    "body": "[lang:en]\nRelease 9.9.9",
+                    "assets": [
+                        {"name": "AccessTube_x86.zip", "browser_download_url": "https://example.invalid/AccessTube_x86.zip"},
+                        {"name": "AccessTube-windows-x64.zip", "browser_download_url": "https://example.invalid/AccessTube-windows-x64.zip"},
+                    ],
+                }
+            ]
+
+    monkeypatch.setattr("app.app_updater.requests.get", lambda *a, **kw: _FakeRelResp())
+    monkeypatch.setattr(sys, "maxsize", 2**31 - 1)
+    res_32 = check_app_updates(channel="stable")
+    assert res_32.download_url.endswith("AccessTube_x86.zip")
+
+    monkeypatch.setattr(sys, "maxsize", 2**63 - 1)
+    res_64 = check_app_updates(channel="stable")
+    assert res_64.download_url.endswith("AccessTube-windows-x64.zip")
+
+    # 3. engine_updater selects matching 32-bit or 64-bit upstream binary assets
+    monkeypatch.setattr(
+        "app.engine_updater._get_engine_release",
+        lambda url, repo, **kw: {
+            "tag_name": "v0.19.0",
+            "assets": [
+                {"name": "qjs-windows-x86.exe", "browser_download_url": "https://example.invalid/qjs-x86.exe"},
+                {"name": "qjs-windows-x86_64.exe", "browser_download_url": "https://example.invalid/qjs-x64.exe"},
+                {"name": "mpv-dev-i686-20261210.7z", "browser_download_url": "https://example.invalid/mpv-i686.7z"},
+                {"name": "mpv-dev-x86_64-20261210.7z", "browser_download_url": "https://example.invalid/mpv-x64.7z"},
+            ],
+        },
+    )
+    monkeypatch.setattr(sys, "maxsize", 2**31 - 1)
+    assert check_quickjs_update().download_url.endswith("qjs-x86.exe")
+    assert check_libmpv_update().download_url.endswith("mpv-i686.7z")
+
+    monkeypatch.setattr(sys, "maxsize", 2**63 - 1)
+    assert check_quickjs_update().download_url.endswith("qjs-x64.exe")
+    assert check_libmpv_update().download_url.endswith("mpv-x64.7z")
+
+    # 4. AccessTube.spec and GitHub Actions workflow syntax & dual-arch configuration
+    root = Path(__file__).resolve().parent.parent
+    spec_txt = (root / "AccessTube.spec").read_text(encoding="utf-8")
+    assert "sys.maxsize <= 2**32" in spec_txt
+    assert '"x86"' in spec_txt or "'x86'" in spec_txt
+
+    wf_txt = (root / ".github" / "workflows" / "build.yml").read_text(encoding="utf-8")
+    for token in (
+        "cancel-in-progress: true",
+        "build_x64:",
+        "build_x86:",
+        "publish:",
+        "needs: [build_x64, build_x86]",
+        "wxPython==4.3.2",
+        "AccessTube-windows-x64.zip",
+        "AccessTube_x86.zip",
+    ):
+        assert token in wf_txt
+
+
 
 
 

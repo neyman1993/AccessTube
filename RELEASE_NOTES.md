@@ -1,4 +1,9 @@
 [lang:ru]
+### Что нового в версии 2.3.3 (**AccessTube**):
+- **Официальные 64-битные (`x64`) и 32-битные (`x86`) сборки Windows и раздельное автообновление**:
+  - Наряду с 64-битной версией (`AccessTube-windows-x64.zip`) теперь в каждом релизе одновременно выпускается и 32-битная версия для 32-разрядных систем Windows (`AccessTube_x86.zip`) со всеми 32-битными компонентами (`libmpv`, `FFmpeg`, `FFprobe`, `QuickJS`, `vulkan-1.dll`, `wxPython 4.3.2`)
+  - Автообновление приложения (`app_updater`) и обновление движков (`engine_updater`) определяют разрядность запущенной версии (`sys.maxsize > 2**32`): 32-битный клиент скачивает только пакеты для `x86` / `win32`, а 64-битный — пакеты для `x64`
+
 ### Что нового в версии 2.3.2 (**AccessTube**):
 - **Исправлена загрузка видео и разделов канала при поиске и входе в Google**:
   - При открытии видео канала, трансляций, Shorts, подкастов, плейлистов и при поиске внутри канала теперь в первую очередь используется точный `channel_id` (`UC...`), чтобы не зависеть от нестабильных `@handle`-URL
@@ -89,6 +94,11 @@
 - **Умные загрузки и опции истории**: автоматический пропуск уже скачанных видео (`download_archive`), а также выключенные по умолчанию опции вшивания обложки/тегов и синхронизации истории просмотров с YouTube
 
 [lang:tr]
+### Sürüm 2.3.3 yenilikleri (**AccessTube**):
+- **Eşzamanlı 64-bit (`x64`) ve 32-bit (`x86`) Windows Sürümleri ve Mimarisine Göre Otomatik Güncelleme**:
+  - Her sürümde artık 64-bit paketin (`AccessTube-windows-x64.zip`) yanında tüm 32-bit bileşenleri (`libmpv`, `FFmpeg`, `FFprobe`, `QuickJS`, `vulkan-1.dll`, `wxPython 4.3.2`) içeren 32-bit sürüm (`AccessTube_x86.zip`) de aynı anda yayımlanır
+  - Uygulama ve yardımcı motor güncelleyicileri çalışan sürümün bitliğini (`sys.maxsize > 2**32`) algılayarak 32-bit uygulamada yalnızca `x86` / `win32` paketlerini, 64-bit uygulamada ise `x64` paketlerini indirir
+
 ### Sürüm 2.3.2 yenilikleri (**AccessTube**):
 - **Google Hesabı İle Girişte ve Aramada Kanal Sekmelerinin Yüklenmesi Düzeltildi**:
   - Kanal videoları, canlı yayınlar, Shorts, podcast'ler, oynatma listeleri ve kanal içi aramada artık öncelikle kesin `channel_id` (`UC...`) kullanılır
@@ -179,6 +189,11 @@
 - **İndirme Arşivi, Kapak/Etiket ve Geçmiş Eşitleme**: indirilenleri atlama ve varsayılan kapalı etiket/kapak gömme ile YouTube izleme geçmişi eşitleme seçenekleri
 
 [lang:en]
+### What's new in v2.3.3 (**AccessTube**):
+- **Simultaneous Windows 64-bit (`x64`) & 32-bit (`x86`) Builds and Architecture-Aware Updates**:
+  - Every release now publishes both the 64-bit package (`AccessTube-windows-x64.zip`) and a dedicated 32-bit Windows build (`AccessTube_x86.zip`) bundled with matching 32-bit engines (`libmpv`, `FFmpeg`, `FFprobe`, `QuickJS`, `vulkan-1.dll`, `wxPython 4.3.2`)
+  - Both app updates (`app_updater`) and companion engine updates (`engine_updater`) detect the running process architecture (`sys.maxsize > 2**32`) so 32-bit builds download only `x86` / `win32` assets and 64-bit builds download `x64` assets
+
 ### What's new in v2.3.2 (**AccessTube**):
 - **Fixed Channel Tab & Video Loading When Signed in with Google**:
   - Opening channel tabs (*Videos, Live, Shorts, Podcasts, Playlists*) and Search Inside Channel now prioritize the exact `channel_id` (`UC...`) instead of relying solely on `@handle` URLs
@@ -269,6 +284,11 @@
 - **Download Archive Skip & Opt-In Tags / History Sync**: skips already-downloaded videos, plus off-by-default metadata/cover embedding and YouTube Watch History sync
 
 [lang:az]
+### 2.3.3 versiyasındakı yeniliklər (**AccessTube**):
+- **Eyni Anda 64-bit (`x64`) və 32-bit (`x86`) Windows Qurğuları və Arxitekturaya Uyğun Yeniləmə**:
+  - Hər buraxılışda 64-bit paketlə (`AccessTube-windows-x64.zip`) yanaşı bütün 32-bit mühərriklərlə (`libmpv`, `FFmpeg`, `FFprobe`, `QuickJS`, `vulkan-1.dll`, `wxPython 4.3.2`) təchiz olunmuş 32-bit versiya (`AccessTube_x86.zip`) da yayımlanır
+  - Tətbiq yeniləyicisi (`app_updater`) və köməkçi mühərrik yeniləyicisi (`engine_updater`) işləyən versiyanın bitliyini (`sys.maxsize > 2**32`) müəyyən edir: 32-bit versiya yalnız `x86` / `win32` paketlərini, 64-bit versiya isə `x64` paketlərini yükləyir
+
 ### 2.3.2 versiyasındakı yeniliklər (**AccessTube**):
 - **Google Hesabı ilə Daxil Olduqda və Axtarışdan Kanal Bölmələrinin Yüklənməsi Düzəldildi**:
   - Kanal videoları, canlı yayımlar, Shorts, podkastlar, pleylistlər və kanal daxilində axtarış indi ilk növbədə dəqiq `channel_id` (`UC...`) identifikatorundan istifadə edir

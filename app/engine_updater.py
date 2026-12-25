@@ -36,6 +36,8 @@ FFMPEG_CODEX_API_URL = "https://api.github.com/repos/GyanD/codexffmpeg/releases/
 FFMPEG_GYAN_VER_URL = "https://www.gyan.dev/ffmpeg/builds/release-version"
 FFMPEG_GYAN_ZIP_URL = "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip"
 FFMPEG_BTBN_API_URL = "https://api.github.com/repos/BtbN/FFmpeg-Builds/releases/tags/latest"
+FFMPEG_WIN32_DEFISYM_API_URL = "https://api.github.com/repos/defisym/FFmpeg-Builds-Win32/releases/tags/latest"
+FFMPEG_WIN32_YTDLP_API_URL = "https://api.github.com/repos/yt-dlp/FFmpeg-Builds/releases/tags/latest"
 MPV_API_URL = "https://api.github.com/repos/shinchiro/mpv-winbuild-cmake/releases/latest"
 
 
@@ -176,9 +178,10 @@ def check_quickjs_update(timeout: int = 12) -> EngineComponentUpdate:
     cur = get_quickjs_version()
     rel = _get_engine_release(QUICKJS_API_URL, "quickjs-ng/quickjs", timeout=timeout)
     latest = str(rel.get("tag_name") or "").lstrip("vV").strip()
+    target_name = "qjs-windows-x86_64.exe" if sys.maxsize > 2**32 else "qjs-windows-x86.exe"
     dl_url = ""
     for a in rel.get("assets") or []:
-        if str(a.get("name") or "") == "qjs-windows-x86_64.exe":
+        if str(a.get("name") or "") == target_name:
             dl_url = str(a.get("browser_download_url") or "")
             break
     avail = bool(latest and dl_url and (not cur or _parse_ver_tuple(latest) > _parse_ver_tuple(cur)))
@@ -187,7 +190,36 @@ def check_quickjs_update(timeout: int = 12) -> EngineComponentUpdate:
 
 def check_ffmpeg_update(timeout: int = 12) -> EngineComponentUpdate:
     cur = get_ffmpeg_version()
-    # 1. Primary: GyanD/codexffmpeg official GitHub Releases mirror (avoids gyan.dev HTTP 503/rate-limits)
+    if sys.maxsize <= 2**32:
+        try:
+            rel_w32 = _get_engine_release(FFMPEG_WIN32_DEFISYM_API_URL, "defisym/FFmpeg-Builds-Win32", tag="latest", timeout=timeout)
+            latest = ""
+            dl_url = ""
+            for a in rel_w32.get("assets") or []:
+                name = str(a.get("name") or "")
+                m_ver = re.match(r"^ffmpeg-n([0-9]+(?:\.[0-9]+)*)-latest-win32-gpl-[0-9.]+\.zip$", name, re.IGNORECASE)
+                if m_ver:
+                    cand_ver = m_ver.group(1)
+                    if not latest or _parse_ver_tuple(cand_ver) > _parse_ver_tuple(latest):
+                        latest = cand_ver
+                        dl_url = str(a.get("browser_download_url") or "")
+            if latest and dl_url:
+                avail = bool(not cur or (cur[0].isdigit() and _parse_ver_tuple(latest) > _parse_ver_tuple(cur)))
+                return EngineComponentUpdate("ffmpeg", "FFmpeg / FFprobe", cur or "missing", latest, avail, dl_url, latest)
+        except Exception:
+            pass
+        rel_yt = _get_engine_release(FFMPEG_WIN32_YTDLP_API_URL, "yt-dlp/FFmpeg-Builds", tag="latest", timeout=timeout)
+        dl_url = ""
+        updated = str(rel_yt.get("published_at") or "")[:10]
+        for a in rel_yt.get("assets") or []:
+            if str(a.get("name") or "") == "ffmpeg-master-latest-win32-gpl.zip":
+                dl_url = str(a.get("browser_download_url") or "")
+                updated = str(a.get("updated_at") or updated)[:10]
+                break
+        avail = bool(dl_url and not cur)
+        return EngineComponentUpdate("ffmpeg", "FFmpeg / FFprobe", cur or "missing", updated or cur, avail, dl_url, updated)
+
+    # 1. Primary (x64): GyanD/codexffmpeg official GitHub Releases mirror (avoids gyan.dev HTTP 503/rate-limits)
     try:
         rel_codex = _get_engine_release(FFMPEG_CODEX_API_URL, "GyanD/codexffmpeg", timeout=timeout)
         latest = str(rel_codex.get("tag_name") or "").lstrip("vV").strip()
@@ -239,10 +271,11 @@ def check_libmpv_update(timeout: int = 12) -> EngineComponentUpdate:
     cur = get_libmpv_version()
     rel = _get_engine_release(MPV_API_URL, "shinchiro/mpv-winbuild-cmake", timeout=timeout)
     tag = str(rel.get("tag_name") or "").strip()
+    mpv_pat = r"^mpv-dev-x86_64-[0-9].*\.7z$" if sys.maxsize > 2**32 else r"^mpv-dev-i686-[0-9].*\.7z$"
     dl_url = ""
     for a in rel.get("assets") or []:
         name = str(a.get("name") or "")
-        if re.match(r"^mpv-dev-x86_64-[0-9].*\.7z$", name):
+        if re.match(mpv_pat, name):
             dl_url = str(a.get("browser_download_url") or "")
             if not tag:
                 tag = name

@@ -14,33 +14,34 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build-windows:
+  build_x64:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Set up Python
+      - name: Set up Python (x64)
         uses: actions/setup-python@v5
         with:
           python-version: "3.13"
+          architecture: "x64"
 
-      - name: Install Python dependencies
+      - name: Install Python dependencies (x64)
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt pytest
 
-      - name: Download portable binaries (libmpv, QuickJS, FFmpeg)
+      - name: Download portable binaries (x64)
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          New-Item -ItemType Directory -Force -Path bin, _tmp | Out-Null
+          New-Item -ItemType Directory -Force -Path bin, bin\deps, _tmp | Out-Null
 
-          # QuickJS
+          # QuickJS x64
           $qjsRel = Invoke-RestMethod -Uri 'https://api.github.com/repos/quickjs-ng/quickjs/releases/latest' -Headers @{'User-Agent'='CI'}
           $qjsAsset = $qjsRel.assets | Where-Object { $_.name -eq 'qjs-windows-x86_64.exe' } | Select-Object -First 1
           Invoke-WebRequest -Uri $qjsAsset.browser_download_url -OutFile bin\qjs.exe
 
-          # libmpv
+          # libmpv x64
           $mpvRel = Invoke-RestMethod -Uri 'https://api.github.com/repos/shinchiro/mpv-winbuild-cmake/releases/latest' -Headers @{'User-Agent'='CI'}
           $mpvAsset = $mpvRel.assets | Where-Object { $_.name -match '^mpv-dev-x86_64-[0-9].*\.7z$' } | Select-Object -First 1
           Invoke-WebRequest -Uri $mpvAsset.browser_download_url -OutFile _tmp\mpv.7z
@@ -48,8 +49,7 @@ jobs:
           $dll = Get-ChildItem -Path _tmp -Recurse -Filter 'libmpv-2.dll' | Select-Object -First 1
           Copy-Item $dll.FullName bin\libmpv-2.dll -Force
 
-          # Fallback Vulkan loader for Windows PCs without VulkanRT/GPU Vulkan drivers
-          New-Item -ItemType Directory -Force -Path bin\deps | Out-Null
+          # Fallback Vulkan loader (x64)
           Invoke-WebRequest -Uri 'https://sdk.lunarg.com/sdk/download/latest/windows/vulkan-runtime-components.zip' -OutFile _tmp\vk.zip
           Expand-Archive _tmp\vk.zip -DestinationPath _tmp\vk
           $vkDll = Get-ChildItem -Path _tmp\vk -Recurse -Filter 'vulkan-1.dll' | Where-Object { $_.Directory.Name -eq 'x64' } | Select-Object -First 1
@@ -57,7 +57,7 @@ jobs:
           if ($vkDll) { Copy-Item $vkDll.FullName bin\deps\vulkan-1.dll -Force }
           if ($vkLic) { Copy-Item $vkLic.FullName bin\deps\VulkanRT-License.txt -Force }
 
-          # FFmpeg (try gyan.dev with fallback to GitHub BtbN/FFmpeg-Builds mirror)
+          # FFmpeg x64 (try gyan.dev with fallback to GitHub BtbN/FFmpeg-Builds mirror)
           try {
             Invoke-WebRequest -Uri 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip' -OutFile _tmp\ffmpeg.zip
           } catch {
@@ -71,7 +71,7 @@ jobs:
           Copy-Item $fpexe.FullName bin\ffprobe.exe -Force
           Remove-Item -Recurse -Force _tmp
 
-      - name: Run unit tests
+      - name: Run unit tests (x64)
         shell: pwsh
         run: |
           python -m pytest tests/test_core.py -v --tb=short 2>&1 | Tee-Object -FilePath _pytest.log
@@ -83,36 +83,141 @@ jobs:
             exit $rc
           }
 
-      - name: Read app version metadata
-        id: meta
-        shell: pwsh
-        run: |
-          $ver = python -c "from app.version import APP_VERSION; print(APP_VERSION)"
-          "version=$ver" >> $env:GITHUB_OUTPUT
-          "tag=v$ver" >> $env:GITHUB_OUTPUT
-
-      - name: Build portable EXE
+      - name: Build portable EXE (x64)
         run: python build_portable.py
 
-      - name: Package portable ZIP
+      - name: Package portable ZIP (x64)
         shell: pwsh
         run: |
           Compress-Archive -Path dist\AccessTube\* -DestinationPath AccessTube-windows-x64.zip -Force
 
-      - name: Upload Artifact
+      - name: Upload x64 Artifact
         uses: actions/upload-artifact@v4
         with:
           name: AccessTube-windows-x64
           path: AccessTube-windows-x64.zip
 
+  build_x86:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python (x86)
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          architecture: "x86"
+
+      - name: Install Python dependencies (x86)
+        run: |
+          python -m pip install --upgrade pip
+          pip install wxPython==4.3.2
+          pip install -r requirements.txt pytest
+
+      - name: Download portable binaries (x86)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force -Path x86, x86\deps, _tmp | Out-Null
+
+          # QuickJS x86
+          $qjsRel = Invoke-RestMethod -Uri 'https://api.github.com/repos/quickjs-ng/quickjs/releases/latest' -Headers @{'User-Agent'='CI'}
+          $qjsAsset = $qjsRel.assets | Where-Object { $_.name -eq 'qjs-windows-x86.exe' } | Select-Object -First 1
+          Invoke-WebRequest -Uri $qjsAsset.browser_download_url -OutFile x86\qjs.exe
+
+          # libmpv i686 (32-bit)
+          $mpvRel = Invoke-RestMethod -Uri 'https://api.github.com/repos/shinchiro/mpv-winbuild-cmake/releases/latest' -Headers @{'User-Agent'='CI'}
+          $mpvAsset = $mpvRel.assets | Where-Object { $_.name -match '^mpv-dev-i686-[0-9].*\.7z$' } | Select-Object -First 1
+          Invoke-WebRequest -Uri $mpvAsset.browser_download_url -OutFile _tmp\mpv.7z
+          7z x _tmp\mpv.7z -o_tmp -y | Out-Null
+          $dll = Get-ChildItem -Path _tmp -Recurse -Filter 'libmpv-2.dll' | Select-Object -First 1
+          Copy-Item $dll.FullName x86\libmpv-2.dll -Force
+
+          # Fallback Vulkan loader (x86)
+          Invoke-WebRequest -Uri 'https://sdk.lunarg.com/sdk/download/latest/windows/vulkan-runtime-components.zip' -OutFile _tmp\vk.zip
+          Expand-Archive _tmp\vk.zip -DestinationPath _tmp\vk
+          $vkDll = Get-ChildItem -Path _tmp\vk -Recurse -Filter 'vulkan-1.dll' | Where-Object { $_.Directory.Name -eq 'x86' } | Select-Object -First 1
+          $vkLic = Get-ChildItem -Path _tmp\vk -Recurse -Filter 'VulkanRT-License.txt' | Select-Object -First 1
+          if ($vkDll) { Copy-Item $vkDll.FullName x86\deps\vulkan-1.dll -Force }
+          if ($vkLic) { Copy-Item $vkLic.FullName x86\deps\VulkanRT-License.txt -Force }
+
+          # FFmpeg x86 (defisym 9.1 win32 GPL with fallback to yt-dlp/FFmpeg-Builds win32)
+          try {
+            $ffRel = Invoke-RestMethod -Uri 'https://api.github.com/repos/defisym/FFmpeg-Builds-Win32/releases/tags/latest' -Headers @{'User-Agent'='CI'}
+            $ffAsset = $ffRel.assets | Where-Object { $_.name -match '^ffmpeg-n[0-9].*-win32-gpl-[0-9].*\.zip$' } | Select-Object -First 1
+            if (-not $ffAsset) { throw "No win32 gpl release asset found on defisym" }
+            Invoke-WebRequest -Uri $ffAsset.browser_download_url -OutFile _tmp\ffmpeg.zip
+          } catch {
+            Write-Host "defisym win32 fetch failed ($($_)), falling back to yt-dlp/FFmpeg-Builds win32..."
+            Invoke-WebRequest -Uri 'https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win32-gpl.zip' -OutFile _tmp\ffmpeg.zip
+          }
+          Expand-Archive _tmp\ffmpeg.zip -DestinationPath _tmp\ff
+          $ffexe = Get-ChildItem -Path _tmp\ff -Recurse -Filter 'ffmpeg.exe' | Select-Object -First 1
+          $fpexe = Get-ChildItem -Path _tmp\ff -Recurse -Filter 'ffprobe.exe' | Select-Object -First 1
+          Copy-Item $ffexe.FullName x86\ffmpeg.exe -Force
+          Copy-Item $fpexe.FullName x86\ffprobe.exe -Force
+          Remove-Item -Recurse -Force _tmp
+
+      - name: Run unit tests (x86)
+        shell: pwsh
+        run: |
+          $env:PATH = "$pwd\x86;$pwd\x86\deps;$env:PATH"
+          python -m pytest tests/test_core.py -v --tb=short 2>&1 | Tee-Object -FilePath _pytest_x86.log
+          $rc = $LASTEXITCODE
+          if ($rc -ne 0) {
+            $tail = (Get-Content _pytest_x86.log -Tail 30) -join "`n"
+            $escaped = $tail -replace '%','%25' -replace "`r",'' -replace "`n",'%0A'
+            Write-Host "::error::$escaped"
+            exit $rc
+          }
+
+      - name: Build portable EXE (x86)
+        run: python build_portable.py
+
+      - name: Package portable ZIP (x86)
+        shell: pwsh
+        run: |
+          Compress-Archive -Path dist\AccessTube\* -DestinationPath AccessTube_x86.zip -Force
+
+      - name: Upload x86 Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AccessTube_x86
+          path: AccessTube_x86.zip
+
+  publish:
+    needs: [build_x64, build_x86]
+    if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read app version metadata
+        id: meta
+        run: |
+          ver=$(python3 -c "from app.version import APP_VERSION; print(APP_VERSION)")
+          echo "version=$ver" >> "$GITHUB_OUTPUT"
+          echo "tag=v$ver" >> "$GITHUB_OUTPUT"
+
+      - name: Download x64 Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: AccessTube-windows-x64
+
+      - name: Download x86 Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: AccessTube_x86
+
       - name: Publish Release
-        if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
           name: "AccessTube ${{ steps.meta.outputs.tag }}"
           body_path: RELEASE_NOTES.md
           make_latest: true
-          files: AccessTube-windows-x64.zip
+          files: |
+            AccessTube-windows-x64.zip
+            AccessTube_x86.zip
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

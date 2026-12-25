@@ -50,6 +50,37 @@ def extract_localized_notes(body: str, lang: str | None = None) -> str:
     return sections.get(lang) or sections.get("en") or next(iter(sections.values()), body.strip())
 
 
+def _is_x86_asset_name(name: str) -> bool:
+    """Return True if a release filename targets 32-bit x86 Windows (ignoring x86_64/x86-64)."""
+    low = (name or "").lower().replace("x86_64", "").replace("x86-64", "")
+    return any(tok in low for tok in ("x86", "32bit", "win32"))
+
+
+def _select_release_asset_url(
+    candidates: list[tuple[str, str]],
+    is_64bit: bool | None = None,
+) -> str:
+    """Pick the matching .zip/.exe release asset URL for the running bitness."""
+    if is_64bit is None:
+        is_64bit = sys.maxsize > 2**32
+    archive_items = [
+        (str(name or ""), str(url or ""))
+        for name, url in candidates
+        if url and str(name or "").lower().endswith((".zip", ".exe"))
+    ]
+    if not archive_items:
+        return ""
+    if not is_64bit:
+        for _name, url in archive_items:
+            if _is_x86_asset_name(_name):
+                return url
+        return ""
+    for _name, url in archive_items:
+        if not _is_x86_asset_name(_name):
+            return url
+    return ""
+
+
 def _check_app_updates_web_fallback(channel: str, timeout: int) -> AppUpdateResult:
     """Fallback updater using github.com web endpoints (not subject to api.github.com 60/hr limit)."""
     import xml.etree.ElementTree as ET
@@ -103,6 +134,7 @@ def _check_app_updates_web_fallback(channel: str, timeout: int) -> AppUpdateResu
 
     latest = tag.lstrip("vV")
     release_url = f"https://github.com/{GITHUB_REPO}/releases/tag/{tag}"
+    is_64bit = sys.maxsize > 2**32
     dl_url = ""
     try:
         r_assets = requests.get(
@@ -111,16 +143,18 @@ def _check_app_updates_web_fallback(channel: str, timeout: int) -> AppUpdateResu
             timeout=timeout,
         )
         if r_assets.ok:
+            scraped: list[tuple[str, str]] = []
             for m in re.finditer(r'href="([^"]+/releases/download/[^"]+)"', r_assets.text):
                 href = m.group(1)
-                low = href.lower()
-                if low.endswith(".zip") or low.endswith(".exe"):
-                    dl_url = href if href.startswith("http") else f"https://github.com{href}"
-                    break
+                full_url = href if href.startswith("http") else f"https://github.com{href}"
+                asset_name = href.rstrip("/").split("/")[-1]
+                scraped.append((asset_name, full_url))
+            dl_url = _select_release_asset_url(scraped, is_64bit=is_64bit)
     except Exception:
         pass
     if not dl_url:
-        dl_url = f"https://github.com/{GITHUB_REPO}/releases/download/{tag}/AccessTube-windows-x64.zip"
+        fallback_name = "AccessTube-windows-x64.zip" if is_64bit else "AccessTube_x86.zip"
+        dl_url = f"https://github.com/{GITHUB_REPO}/releases/download/{tag}/{fallback_name}"
 
     try:
         r_notes = requests.get(
@@ -189,12 +223,12 @@ def check_app_updates(channel: str = "stable", timeout: int = 15) -> AppUpdateRe
     best = max(filtered, key=lambda r: _parse_ver(str(r.get("tag_name") or "0")))
     latest = str(best.get("tag_name") or APP_VERSION).lstrip("vV")
     release_url = str(best.get("html_url") or f"https://github.com/{GITHUB_REPO}/releases")
-    dl_url = ""
-    for asset in best.get("assets") or []:
-        name = str(asset.get("name") or "").lower()
-        if name.endswith(".zip") or name.endswith(".exe"):
-            dl_url = str(asset.get("browser_download_url") or "")
-            break
+    is_64bit = sys.maxsize > 2**32
+    assets_list = [
+        (str(a.get("name") or ""), str(a.get("browser_download_url") or ""))
+        for a in (best.get("assets") or [])
+    ]
+    dl_url = _select_release_asset_url(assets_list, is_64bit=is_64bit)
 
     notes = extract_localized_notes(str(best.get("body") or ""))
     update_available = _parse_ver(latest) > _parse_ver(APP_VERSION)

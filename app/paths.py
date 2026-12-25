@@ -14,7 +14,11 @@ def get_app_dir() -> Path:
 
 
 APP_DIR = get_app_dir()
-BIN_DIR = APP_DIR / "bin"
+BIN_DIR = APP_DIR / (
+    "x86"
+    if (not getattr(sys, "frozen", False) and sys.maxsize <= 2**32 and (APP_DIR / "x86").is_dir())
+    else "bin"
+)
 BIN_DEPS_DIR = BIN_DIR / "deps"
 DATA_DIR = APP_DIR / "data"
 YTDLP_EXT_DIR = BIN_DIR / "ytdlp_ext"
