@@ -1715,6 +1715,7 @@ class YouTubeService:
         start: int = 1,
         limit: int | None = None,
         unlimited_cap: int = 0,
+        _use_cookies: bool = True,
     ) -> tuple[list[VideoItem], bool]:
         m_ytm = re.match(r"^https?://music\.youtube\.com/browse/([A-Za-z0-9_-]+)", url.strip())
         if m_ytm:
@@ -1722,6 +1723,8 @@ class YouTubeService:
 
         page_size = self._resolve_page_limit(limit)
         opts = self._build_base_opts()
+        if not _use_cookies:
+            opts.pop("cookiefile", None)
         opts["extract_flat"] = "in_playlist"
         opts["skip_download"] = True
         start_idx = max(1, start)
@@ -1775,6 +1778,24 @@ class YouTubeService:
             return f"{base}/{tab}"
         return url
 
+    def _fetch_channel_tab_ytdlp(
+        self,
+        url: str,
+        tab: str,
+        start: int = 1,
+        limit: int | None = None,
+    ) -> tuple[list[VideoItem], bool]:
+        """Fetch a public channel tab via yt-dlp, retrying without cookies if stale cookies break extraction."""
+        using_cookies = bool(self.config.get("account", "use_cookies", default=False))
+        try:
+            items, has_more = self.fetch_url_items_paged(url, start=start, limit=limit, _use_cookies=True)
+            if items or start > 1 or not using_cookies:
+                return items, has_more
+        except Exception as exc:
+            if f"does not have a {tab} tab" in str(exc).lower() or not using_cookies or start > 1:
+                raise
+        return self.fetch_url_items_paged(url, start=start, limit=limit, _use_cookies=False)
+
     def fetch_channel_videos_paged(
         self,
         channel_url_or_id: str,
@@ -1782,7 +1803,7 @@ class YouTubeService:
         limit: int | None = None,
     ) -> tuple[list[VideoItem], bool]:
         url = self._normalize_channel_tab_url(channel_url_or_id, "videos")
-        return self.fetch_url_items_paged(url, start=start, limit=limit)
+        return self._fetch_channel_tab_ytdlp(url, "videos", start=start, limit=limit)
 
     def fetch_channel_videos(self, channel_url_or_id: str, limit: int = 30) -> list[VideoItem]:
         items, _more = self.fetch_channel_videos_paged(channel_url_or_id, start=1, limit=limit)
@@ -1795,7 +1816,7 @@ class YouTubeService:
         limit: int | None = None,
     ) -> tuple[list[VideoItem], bool]:
         url = self._normalize_channel_tab_url(channel_url_or_id, "streams")
-        items, has_more = self.fetch_url_items_paged(url, start=start, limit=limit)
+        items, has_more = self._fetch_channel_tab_ytdlp(url, "streams", start=start, limit=limit)
         for it in items:
             it.item_type = "video"
             if not it.duration_str:
@@ -1809,7 +1830,7 @@ class YouTubeService:
         limit: int | None = None,
     ) -> tuple[list[VideoItem], bool]:
         url = self._normalize_channel_tab_url(channel_url_or_id, "shorts")
-        items, has_more = self.fetch_url_items_paged(url, start=start, limit=limit)
+        items, has_more = self._fetch_channel_tab_ytdlp(url, "shorts", start=start, limit=limit)
         for it in items:
             it.item_type = "video"
         return items, has_more
@@ -1822,7 +1843,7 @@ class YouTubeService:
     ) -> tuple[list[VideoItem], bool]:
         url = self._normalize_channel_tab_url(channel_url_or_id, "podcasts")
         try:
-            items, has_more = self.fetch_url_items_paged(url, start=start, limit=limit)
+            items, has_more = self._fetch_channel_tab_ytdlp(url, "podcasts", start=start, limit=limit)
         except Exception as exc:
             if "does not have a podcasts tab" in str(exc).lower():
                 return [], False
@@ -1839,7 +1860,7 @@ class YouTubeService:
         limit: int | None = None,
     ) -> tuple[list[VideoItem], bool]:
         url = self._normalize_channel_tab_url(channel_url_or_id, "playlists")
-        items, has_more = self.fetch_url_items_paged(url, start=start, limit=limit)
+        items, has_more = self._fetch_channel_tab_ytdlp(url, "playlists", start=start, limit=limit)
         for it in items:
             if "playlist?list=" in it.url or not it.duration_str:
                 it.item_type = "playlist"
@@ -1849,16 +1870,27 @@ class YouTubeService:
         items, _more = self.fetch_channel_playlists_paged(channel_url_or_id, start=1, limit=limit)
         return items
 
-    def _resolve_channel_id(self, channel_url_or_id: str) -> str:
+    def _resolve_channel_id(self, channel_url_or_id: str, auth_client: Any | None = None) -> str:
         s = (channel_url_or_id or "").strip()
         m_uc = re.search(r"(UC[A-Za-z0-9_-]{20,})", s)
         if m_uc:
             return m_uc.group(1)
         url = s if s.startswith("http") else f"https://www.youtube.com/{s.lstrip('/')}"
         try:
-            r = self._http.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=12)
+            self._sync_http_proxies()
+            hdrs = {"User-Agent": "Mozilla/5.0"}
+            cookie_hdr = str(getattr(auth_client, "cookie_header", "") or "") if auth_client else ""
+            hdrs["Cookie"] = f"SOCS=CAI; {cookie_hdr}" if cookie_hdr else "SOCS=CAI"
+            r = self._http.get(url, headers=hdrs, timeout=12)
+            if auth_client is not None and hasattr(auth_client, "update_cookies_from_response"):
+                auth_client.update_cookies_from_response(r)
             if r.ok:
-                m = re.search(r'"browseId":"(UC[A-Za-z0-9_-]{20,})"', r.text) or re.search(r'"channelId":"(UC[A-Za-z0-9_-]{20,})"', r.text)
+                m = (
+                    re.search(r'"browseId":"(UC[A-Za-z0-9_-]{20,})"', r.text)
+                    or re.search(r'"channelId":"(UC[A-Za-z0-9_-]{20,})"', r.text)
+                    or re.search(r'"externalId":"(UC[A-Za-z0-9_-]{20,})"', r.text)
+                    or re.search(r"youtube\.com/channel/(UC[A-Za-z0-9_-]{20,})", r.text)
+                )
                 if m:
                     return m.group(1)
         except Exception:
@@ -1950,8 +1982,10 @@ class YouTubeService:
         mode = (sort_mode or "latest").strip().lower()
         if mode == "latest" and auth_client is None:
             return self.fetch_channel_videos_paged(channel_url_or_id, start=start, limit=limit)
-        cid = self._resolve_channel_id(channel_url_or_id)
+        cid = self._resolve_channel_id(channel_url_or_id, auth_client=auth_client)
         if not cid:
+            if mode == "latest":
+                return self.fetch_channel_videos_paged(channel_url_or_id, start=start, limit=limit)
             return [], False
         page_size = self._resolve_page_limit(limit)
         target_count = page_size if page_size > 0 else 100
@@ -1968,61 +2002,86 @@ class YouTubeService:
         first_call = (start == 1 and not items)
         ctx = {"client": {"clientName": "WEB", "clientVersion": "2.20250101.00.00", "hl": "en", "gl": "US"}}
 
-        def _post_browse(payload: dict[str, Any]) -> dict[str, Any]:
-            if auth_client is not None and getattr(auth_client, "is_valid", lambda: False)():
+        def _post_browse(payload: dict[str, Any], use_auth: bool = True) -> dict[str, Any]:
+            if use_auth and auth_client is not None and getattr(auth_client, "is_valid", lambda: False)():
                 return auth_client._post("browse", payload)
             self._sync_http_proxies()
             r = self._http.post("https://www.youtube.com/youtubei/v1/browse", json={"context": ctx, **payload}, timeout=15)
             r.raise_for_status()
             return r.json()
 
-        while len(items) < target_count and (first_call or next_tok):
-            if first_call:
-                first_call = False
-                data = _post_browse({"browseId": cid, "params": "EgZ2aWRlb3PyBgQKAjoA"})
-                if mode in ("popular", "oldest"):
-                    want = ("popular", "популяр") if mode == "popular" else ("oldest", "стар", "eski", "köhnə")
-                    chip_tok = ""
-                    for d in _iter_dicts(data):
-                        cbv = d.get("chipBarViewModel")
-                        if isinstance(cbv, dict):
-                            for ch in cbv.get("chips") or []:
-                                cvm = ch.get("chipViewModel") or {}
-                                lbl = str(cvm.get("text") or "").lower()
+        def _run_browse(use_auth: bool) -> list[VideoItem]:
+            nonlocal first_call, next_tok
+            collected: list[VideoItem] = list(items)
+            local_seen = set(seen_ids)
+            while len(collected) < target_count and (first_call or next_tok):
+                if first_call:
+                    first_call = False
+                    data = _post_browse({"browseId": cid, "params": "EgZ2aWRlb3PyBgQKAjoA"}, use_auth=use_auth)
+                    if mode in ("popular", "oldest"):
+                        want = ("popular", "популяр") if mode == "popular" else ("oldest", "стар", "eski", "köhnə")
+                        chip_tok = ""
+                        for d in _iter_dicts(data):
+                            cbv = d.get("chipBarViewModel")
+                            if isinstance(cbv, dict):
+                                for ch in cbv.get("chips") or []:
+                                    cvm = ch.get("chipViewModel") or {}
+                                    lbl = str(cvm.get("text") or "").lower()
+                                    if any(w in lbl for w in want):
+                                        chip_tok = str(
+                                            (((cvm.get("tapCommand") or {}).get("innertubeCommand") or {}).get("continuationCommand") or {}).get("token")
+                                            or ""
+                                        )
+                                        break
+                            ccr = d.get("chipCloudChipRenderer")
+                            if isinstance(ccr, dict) and not chip_tok:
+                                lbl = self._text_of(ccr.get("text")).lower()
                                 if any(w in lbl for w in want):
-                                    chip_tok = str(
-                                        (((cvm.get("tapCommand") or {}).get("innertubeCommand") or {}).get("continuationCommand") or {}).get("token")
-                                        or ""
-                                    )
-                                    break
-                        ccr = d.get("chipCloudChipRenderer")
-                        if isinstance(ccr, dict) and not chip_tok:
-                            lbl = self._text_of(ccr.get("text")).lower()
-                            if any(w in lbl for w in want):
-                                chip_tok = str(((ccr.get("navigationEndpoint") or {}).get("continuationCommand") or {}).get("token") or "")
+                                    chip_tok = str(((ccr.get("navigationEndpoint") or {}).get("continuationCommand") or {}).get("token") or "")
+                            if chip_tok:
+                                break
                         if chip_tok:
-                            break
-                    if chip_tok:
-                        data = _post_browse({"continuation": chip_tok})
-            else:
-                data = _post_browse({"continuation": str(next_tok)})
+                            data = _post_browse({"continuation": chip_tok}, use_auth=use_auth)
+                else:
+                    data = _post_browse({"continuation": str(next_tok)}, use_auth=use_auth)
 
-            batch = _extract_videos_from_browse(data, limit=target_count * 2)
-            added = 0
-            for it in batch:
-                if it.video_id and it.video_id not in seen_ids:
-                    seen_ids.add(it.video_id)
-                    items.append(it)
-                    added += 1
-            cand: str | None = None
-            for d in _iter_dicts(data):
-                cir = d.get("continuationItemRenderer")
-                if isinstance(cir, dict):
-                    t = ((cir.get("continuationEndpoint") or {}).get("continuationCommand") or {}).get("token")
-                    if t:
-                        cand = str(t)
-                        break
-            next_tok = cand if (cand and added > 0 and cand != next_tok) else None
+                batch = _extract_videos_from_browse(data, limit=target_count * 2)
+                added = 0
+                for it in batch:
+                    if it.video_id and it.video_id not in local_seen:
+                        local_seen.add(it.video_id)
+                        collected.append(it)
+                        added += 1
+                cand: str | None = None
+                for d in _iter_dicts(data):
+                    cir = d.get("continuationItemRenderer")
+                    if isinstance(cir, dict):
+                        t = ((cir.get("continuationEndpoint") or {}).get("continuationCommand") or {}).get("token")
+                        if t:
+                            cand = str(t)
+                            break
+                next_tok = cand if (cand and added > 0 and cand != next_tok) else None
+            return collected
+
+        try:
+            items = _run_browse(use_auth=True)
+        except Exception:
+            if start == 1 and mode == "latest":
+                return self.fetch_channel_videos_paged(channel_url_or_id, start=start, limit=limit)
+            if start == 1 and auth_client is not None:
+                first_call = True
+                next_tok = None
+                items = _run_browse(use_auth=False)
+            else:
+                raise
+
+        if start == 1 and not items:
+            if mode == "latest":
+                return self.fetch_channel_videos_paged(channel_url_or_id, start=start, limit=limit)
+            if auth_client is not None:
+                first_call = True
+                next_tok = None
+                items = _run_browse(use_auth=False)
 
         if page_size > 0:
             out = items[:page_size]

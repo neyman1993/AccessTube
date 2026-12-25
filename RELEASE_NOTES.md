@@ -1,4 +1,15 @@
 [lang:ru]
+### Что нового в версии 2.3.2 (**AccessTube**):
+- **Исправлена загрузка видео и разделов канала при поиске и входе в Google**:
+  - При открытии видео канала, трансляций, Shorts, подкастов, плейлистов и при поиске внутри канала теперь в первую очередь используется точный `channel_id` (`UC...`), чтобы не зависеть от нестабильных `@handle`-URL
+  - Разрешение `@handle` канала теперь синхронизирует прокси, передаёт consent-cookie `SOCS=CAI`, при входе в аккаунт сохраняет вращающиеся cookies обратно в сессию и распознаёт `"externalId"`
+  - При ошибке, истёкшей сессии или пустом ответе авторизованного InnerTube/cookies для открытых разделов канала («Видео», «Трансляции», «Shorts», «Подкасты», «Плейлисты») программа автоматически переключается на резервный открытый источник без потери статуса истёкшей сессии и без поломки продления cookies YouTube / YouTube Music
+  - В парсер обзора InnerTube добавлено извлечение карточек `shortsLockupViewModel`
+- **Безопасный порядок обновления приложения (защита от несовпадения `.exe` и `_internal`)**:
+  - Скрипт автообновления теперь сначала копирует `AccessTube.exe` и корневые файлы, прерывает обновление `_internal` при критической ошибке копирования корня и удаляет устаревший `YouTubeClient.exe`, исключая ошибки запуска вроде несоответствия библиотек `urllib3` / `app` после обновления старых версий
+- **Обновление всех библиотек и компонентов до актуальных стабильных версий**:
+  - Вся пакетная база (`wxPython 4.4.0`, `yt-dlp-ejs 0.9.0`, `QuickJS 0.19.0`, `google-api-python-client 2.204.1`, `google-auth-oauthlib 1.6.0`, `py7zr 1.1.5`, `curl_cffi 0.17.1`, `cryptography 51.0.1`, `urllib3 2.8.1`) и сборка обновлены до последних стабильных релизов
+
 ### Что нового в версии 2.3.1 (**AccessTube**):
 - **Исправлен запуск на ПК со старым системным `vulkan-1.dll` (ошибка `vkGetPhysicalDeviceProperties2` в `bin\libmpv-2.dll`)**:
   - Перед загрузкой `libmpv-2.dll` программа теперь проверяет таблицу экспортов системного/найденного `vulkan-1.dll` прямо с диска (без предварительной загрузки старой библиотеки в память) и сверяет её со всеми функциями, которые требует `libmpv-2.dll`
@@ -77,6 +88,17 @@
 - **Умные загрузки и опции истории**: автоматический пропуск уже скачанных видео (`download_archive`), а также выключенные по умолчанию опции вшивания обложки/тегов и синхронизации истории просмотров с YouTube
 
 [lang:tr]
+### Sürüm 2.3.2 yenilikleri (**AccessTube**):
+- **Google Hesabı İle Girişte ve Aramada Kanal Sekmelerinin Yüklenmesi Düzeltildi**:
+  - Kanal videoları, canlı yayınlar, Shorts, podcast'ler, oynatma listeleri ve kanal içi aramada artık öncelikle kesin `channel_id` (`UC...`) kullanılır
+  - `@handle` çözümlemesi proxy ayarlarını eşitler, `SOCS=CAI` onay çerezini gönderir, Google oturum çerezlerini otomatik yeniler ve `"externalId"` alanını tanır
+  - Herkese açık kanal sekmelerinde yetkili InnerTube isteği veya `cookies.txt` hata verir ya da `0` öğe döndürürse (süresi dolmuş oturum dahil), YouTube Music çerez yenilemesini ve oturum denetimini bozmadan otomatik olarak herkese açık kaynağa geçilir
+  - InnerTube ayrıştırıcısına `shortsLockupViewModel` desteği eklendi
+- **Güvenli Kendi Kendine Güncelleme Sırası**:
+  - Güncelleyici artık önce `AccessTube.exe` ve kök dosyaları kopyalar, kök kopyalama başarısız olursa `_internal` güncellemesini durdurur ve eski `YouTubeClient.exe` dosyasını siler
+- **En Güncel Kararlı Kütüphaneler ve Bileşenler**:
+  - Python bağımlılıkları ve motorlar (`wxPython 4.4.0`, `yt-dlp 2026.12.12`, `yt-dlp-ejs 0.9.0`, `QuickJS 0.19.0`, `FFmpeg 9.1`, `libmpv`, `google-api-python-client 2.204.1`, `google-auth-oauthlib 1.6.0`, `py7zr 1.1.5`, `curl_cffi 0.17.1`, `cryptography 51.0.1`, `urllib3 2.8.1`) en son kararlı sürümlere güncellendi
+
 ### Sürüm 2.3.1 yenilikleri (**AccessTube**):
 - **Eski Sistem `vulkan-1.dll` Bulunan Bilgisayarlarda Başlatma Düzeltmesi (`bin\libmpv-2.dll` içinde `vkGetPhysicalDeviceProperties2` hatası)**:
   - `libmpv-2.dll` yüklenmeden önce bulunan `vulkan-1.dll` dosyasının dışa aktarım (export) tablosu belleğe yüklenmeden doğrudan disk üzerinden denetlenir ve `libmpv-2.dll` gereksinimleriyle karşılaştırılır
@@ -155,6 +177,17 @@
 - **İndirme Arşivi, Kapak/Etiket ve Geçmiş Eşitleme**: indirilenleri atlama ve varsayılan kapalı etiket/kapak gömme ile YouTube izleme geçmişi eşitleme seçenekleri
 
 [lang:en]
+### What's new in v2.3.2 (**AccessTube**):
+- **Fixed Channel Tab & Video Loading When Signed in with Google**:
+  - Opening channel tabs (*Videos, Live, Shorts, Podcasts, Playlists*) and Search Inside Channel now prioritize the exact `channel_id` (`UC...`) instead of relying solely on `@handle` URLs
+  - `@handle` resolution syncs proxy settings, sends the `SOCS=CAI` consent cookie, preserves rotating Google session cookies back into the active session, and recognizes `"externalId"`
+  - When authenticated browsing or `cookies.txt` returns an error, expired-session error, or `0` items on public channel tabs, AccessTube automatically falls back to unauthenticated loading without losing `expired` status or breaking YouTube / YouTube Music cookie rotation
+  - Added `shortsLockupViewModel` extraction to InnerTube browse parsing
+- **Safer Self-Update Order**:
+  - The updater script now copies `AccessTube.exe` and root files before mirroring `_internal`, aborts mirroring if root copy hits a fatal error, and removes legacy `YouTubeClient.exe`, preventing mixed old-EXE / new-`_internal` startup crashes
+- **Latest Stable Dependencies & Components**:
+  - Updated Python packages and companion engines (`wxPython 4.4.0`, `yt-dlp 2026.12.12`, `yt-dlp-ejs 0.9.0`, `QuickJS 0.19.0`, `FFmpeg 9.1`, `libmpv`, `google-api-python-client 2.204.1`, `google-auth-oauthlib 1.6.0`, `py7zr 1.1.5`, `curl_cffi 0.17.1`, `cryptography 51.0.1`, `urllib3 2.8.1`) to the latest stable releases
+
 ### What's new in v2.3.1 (**AccessTube**):
 - **Fixed Startup on PCs with Outdated System `vulkan-1.dll` (`vkGetPhysicalDeviceProperties2` entry point error in `bin\libmpv-2.dll`)**:
   - Before loading `libmpv-2.dll`, AccessTube now inspects the PE export table of any resolved `vulkan-1.dll` on disk (without mapping an older DLL into process memory) against all Vulkan symbols required by `libmpv-2.dll`
@@ -233,6 +266,17 @@
 - **Download Archive Skip & Opt-In Tags / History Sync**: skips already-downloaded videos, plus off-by-default metadata/cover embedding and YouTube Watch History sync
 
 [lang:az]
+### 2.3.2 versiyasındakı yeniliklər (**AccessTube**):
+- **Google Hesabı ilə Daxil Olduqda və Axtarışdan Kanal Bölmələrinin Yüklənməsi Düzəldildi**:
+  - Kanal videoları, canlı yayımlar, Shorts, podkastlar, pleylistlər və kanal daxilində axtarış indi ilk növbədə dəqiq `channel_id` (`UC...`) identifikatorundan istifadə edir
+  - `@handle` həll edilməsi proksi ayarlarını sinxronlaşdırır, `SOCS=CAI` razılıq cookie-sini göndərir, Google oturum cookie-lərini avtomatik yeniləyir və `"externalId"` sahəsini tanıyır
+  - Açıq kanal bölmələrində hesablı InnerTube sorğusu və ya `cookies.txt` xəta verdikdə və ya `0` element qaytardıqda (vaxtı bitmiş sessiya daxil olmaqla), YouTube Music cookie yenilənməsini və sessiya yoxlamasını pozmadan avtomatik olaraq açıq mənbəyə keçid edilir
+  - InnerTube baxış ayrıştırıcısına `shortsLockupViewModel` dəstəyi əlavə edildi
+- **Təhlükəsiz Özünü Yeniləmə Sırası**:
+  - Yeniləyici indi əvvəlcə `AccessTube.exe` və kök faylları köçürür, kök köçürülməsi uğursuz olarsa `_internal` yeniləməsini dayandırır və köhnə `YouTubeClient.exe` faylını silir
+- **Ən Son Sabit Kitabxanalar və Komponentlər**:
+  - Python asılılıqları və mühərriklər (`wxPython 4.4.0`, `yt-dlp 2026.12.12`, `yt-dlp-ejs 0.9.0`, `QuickJS 0.19.0`, `FFmpeg 9.1`, `libmpv`, `google-api-python-client 2.204.1`, `google-auth-oauthlib 1.6.0`, `py7zr 1.1.5`, `curl_cffi 0.17.1`, `cryptography 51.0.1`, `urllib3 2.8.1`) son sabit versiyalara yeniləndi
+
 ### 2.3.1 versiyasındakı yeniliklər (**AccessTube**):
 - **Köhnə Sistem `vulkan-1.dll` Olan Kompüterlərdə Başlanğıc Düzəlişi (`bin\libmpv-2.dll`-də `vkGetPhysicalDeviceProperties2` xətası)**:
   - `libmpv-2.dll` yüklənməzdən əvvəl tapılan `vulkan-1.dll` faylının eksport cədvəli yaddaşa yüklənmədən birbaşa diskdən yoxlanılır və `libmpv-2.dll` tələbləri ilə müqayisə edilir

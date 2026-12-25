@@ -13,6 +13,20 @@
   <h1>What's New (Full Changelog) — AccessTube</h1>
   <p>Developer: <strong>Neyman Agayev</strong> (<a href="mailto:neyman.agayev@gmail.com">neyman.agayev@gmail.com</a>)</p>
 
+  <h2>Version 2.3.2 — AccessTube</h2>
+  <ul>
+    <li><strong>Fixed Channel Tab &amp; Video Loading When Signed in with Google:</strong>
+      <ul>
+        <li>Opening channel tabs (<em>Videos, Live, Shorts, Podcasts, Playlists</em>) and Search Inside Channel now prioritize the exact <code>channel_id</code> (<code>UC...</code>).</li>
+        <li><code>@handle</code> resolution now syncs proxy configuration, sends the <code>SOCS=CAI</code> consent cookie, preserves rotating Google session cookies, and extracts <code>externalId</code>.</li>
+        <li>When authenticated browsing or <code>cookies.txt</code> yields <code>0</code> items or errors on public channel tabs (including expired sessions), AccessTube falls back cleanly to unauthenticated loading without breaking rotating-cookie persistence or YouTube Music session state checks.</li>
+        <li>Added <code>shortsLockupViewModel</code> extraction to InnerTube browse parsing.</li>
+      </ul>
+    </li>
+    <li><strong>Safer Self-Update Order:</strong> copies <code>AccessTube.exe</code> and root files first, aborts mirroring <code>_internal</code> if root copy fails, and removes any legacy <code>YouTubeClient.exe</code> to avoid mixed old-EXE / new-<code>_internal</code> crashes after upgrading.</li>
+    <li><strong>Latest Stable Dependencies &amp; Components:</strong> updated Python dependencies and companion engines to the latest stable versions (<code>wxPython 4.4.0</code>, <code>yt-dlp 2026.12.12</code>, <code>yt-dlp-ejs 0.9.0</code>, <code>QuickJS 0.19.0</code>, <code>FFmpeg 9.1</code>, <code>libmpv</code>, <code>google-api-python-client 2.204.1</code>, <code>py7zr 1.1.5</code>, <code>curl_cffi 0.17.1</code>, <code>cryptography 51.0.1</code>, <code>urllib3 2.8.1</code>).</li>
+  </ul>
+
   <h2>Version 2.3.1 — AccessTube</h2>
   <ul>
     <li><strong>Fixed Startup on PCs with Outdated System <code>vulkan-1.dll</code> (<code>vkGetPhysicalDeviceProperties2</code> error in <code>bin\libmpv-2.dll</code>):</strong> AccessTube now verifies the PE export table of any resolved <code>vulkan-1.dll</code> on disk before loading it. Systems with modern Vulkan 1.1+ drivers still use Windows' native DLL, while PCs with missing or outdated Vulkan 1.0 loaders automatically pre-load the bundled signed <code>bin/deps/vulkan-1.dll</code>.</li>

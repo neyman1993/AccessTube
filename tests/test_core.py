@@ -4173,6 +4173,143 @@ def test_v230_session_verify_rotating_cookies_and_ytm_library(tmp_path: Path, mo
         app.Destroy()
 
 
+def test_v231_channel_fallback_and_updater_safety(tmp_path: Path, monkeypatch) -> None:
+    """Verify channel loading fallbacks, rotating-cookie preservation, Shorts browse parsing, and safe self-update order."""
+    from types import SimpleNamespace
+    from app.app_updater import build_self_update_script
+    from app.config import ConfigManager
+    from app.innertube_client import InnerTubeAuthClient, SessionExpiredError, _extract_videos_from_browse
+    from app.youtube_service import VideoItem, YouTubeService
+
+    # 1. Self-update script copies root/.exe BEFORE _internal, guards errorlevel >= 8, cleans up legacy YouTubeClient.exe
+    ext_root = tmp_path / "ext" / "AccessTube"
+    ext_root.mkdir(parents=True)
+    (ext_root / "AccessTube.exe").write_bytes(b"MZ")
+    script = build_self_update_script(
+        12345,
+        ext_root,
+        tmp_path / "app",
+        tmp_path / "app" / "YouTubeClient.exe",
+        tmp_path / "tmp",
+        relaunch=True,
+    )
+    txt = script.read_text(encoding="utf-8")
+    root_pos = txt.index('robocopy "%SRC%" "%DST%" /E /XD _internal data downloads ytdlp_ext _update_tmp')
+    guard_pos = txt.index("if errorlevel 8 goto cleanup_only")
+    internal_pos = txt.index('if exist "%SRC%\\_internal" robocopy "%SRC%\\_internal" "%DST%\\_internal" /MIR')
+    cleanup_pos = txt.index(":cleanup_only")
+    assert root_pos < guard_pos < internal_pos < cleanup_pos
+    assert 'del /F /Q "%DST%\\YouTubeClient.exe"' in txt
+    assert 'set "LAUNCH_EXE=%DST%\\AccessTube.exe"' in txt
+    assert 'start "" "%LAUNCH_EXE%"' in txt
+    script.unlink(missing_ok=True)
+
+    # 2. _extract_videos_from_browse extracts shortsLockupViewModel entries
+    shorts_items = _extract_videos_from_browse(
+        {
+            "contents": [
+                {
+                    "shortsLockupViewModel": {
+                        "onTap": {"innertubeCommand": {"reelWatchEndpoint": {"videoId": "sH0rTs12345"}}},
+                        "overlayMetadata": {"primaryText": {"content": "Short Clip"}},
+                    }
+                }
+            ]
+        }
+    )
+    assert len(shorts_items) == 1
+    assert shorts_items[0].video_id == "sH0rTs12345"
+    assert shorts_items[0].title == "Short Clip"
+
+    cfg = ConfigManager(tmp_path / "cfg.json")
+    yt = YouTubeService(cfg)
+
+    # 3. _resolve_channel_id passes SOCS=CAI + auth cookies and merges rotating cookies back into auth_client
+    auth = InnerTubeAuthClient(
+        cookie_header="SAPISID=abc; SIDCC=old_sidcc",
+        sapisid="abc",
+        account_label="test",
+        session_state="verified",
+    )
+    captured_headers: dict[str, str] = {}
+
+    class _FakeResp:
+        ok = True
+        status_code = 200
+        text = '{"externalId":"UC1234567890123456789012"}'
+        cookies = None
+        headers = {"Set-Cookie": "SIDCC=new_sidcc; Path=/; HttpOnly"}
+        raw = None
+
+    def _fake_get(url, headers=None, timeout=None, allow_redirects=True):
+        captured_headers.update(headers or {})
+        return _FakeResp()
+
+    monkeypatch.setattr(yt._http, "get", _fake_get)
+    cid = yt._resolve_channel_id("https://www.youtube.com/@testchannel", auth_client=auth)
+    assert cid == "UC1234567890123456789012"
+    assert "SOCS=CAI" in captured_headers.get("Cookie", "")
+    assert "SAPISID=abc" in captured_headers.get("Cookie", "")
+    assert "SIDCC=new_sidcc" in auth.cookie_header
+
+    # 4. fetch_channel_videos_sorted_paged falls back on SessionExpiredError without clobbering expired state
+    def _raise_expired(*args, **kwargs):
+        auth.session_state = "expired"
+        raise SessionExpiredError("expired")
+
+    monkeypatch.setattr(yt, "_resolve_channel_id", lambda target, auth_client=None: "UC1234567890123456789012")
+    fallback_video = VideoItem(
+        video_id="vidFallback1",
+        title="Fallback Video",
+        url="https://www.youtube.com/watch?v=vidFallback1",
+    )
+    monkeypatch.setattr(yt, "fetch_channel_videos_paged", lambda target, start=1, limit=None: ([fallback_video], False))
+    monkeypatch.setattr("requests.Session.post", _raise_expired)
+    items, has_more = yt.fetch_channel_videos_sorted_paged(
+        "https://www.youtube.com/channel/UC1234567890123456789012",
+        sort_mode="latest",
+        start=1,
+        limit=10,
+        auth_client=auth,
+    )
+    assert len(items) == 1
+    assert items[0].video_id == "vidFallback1"
+    assert has_more is False
+    assert auth.session_state == "expired"
+
+    # 5. _fetch_channel_tab_ytdlp retries without cookies when cookie-backed extraction yields 0 items,
+    #    but preserves explicit "does not have a streams tab" errors.
+    cfg.data["account"]["use_cookies"] = True
+    calls: list[bool] = []
+
+    def _fake_fetch_url_items(url, start=1, limit=None, _use_cookies=True):
+        calls.append(bool(_use_cookies))
+        if _use_cookies:
+            return [], False
+        return [fallback_video], False
+
+    monkeypatch.setattr(yt, "fetch_url_items_paged", _fake_fetch_url_items)
+    streams, s_more = yt.fetch_channel_streams_paged("UC1234567890123456789012", start=1, limit=10)
+    assert calls == [True, False]
+    assert len(streams) == 1 and streams[0].video_id == "vidFallback1"
+    assert s_more is False
+
+    calls.clear()
+
+    def _fake_no_tab(url, start=1, limit=None, _use_cookies=True):
+        calls.append(bool(_use_cookies))
+        raise RuntimeError("This channel does not have a streams tab")
+
+    monkeypatch.setattr(yt, "fetch_url_items_paged", _fake_no_tab)
+    try:
+        yt.fetch_channel_streams_paged("UC1234567890123456789012", start=1, limit=10)
+        raise AssertionError("Expected RuntimeError")
+    except RuntimeError as exc:
+        assert "does not have a streams tab" in str(exc)
+        assert calls == [True]
+
+
+
 
 
 

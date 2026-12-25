@@ -259,14 +259,19 @@ def build_self_update_script(
         "set /a TRIES=0",
         *wait_block,
         ":do_copy",
-        'if exist "%SRC%\\_internal" robocopy "%SRC%\\_internal" "%DST%\\_internal" /MIR /R:5 /W:1 >nul',
         'robocopy "%SRC%" "%DST%" /E /XD _internal data downloads ytdlp_ext _update_tmp /R:5 /W:1 >nul',
+        "if errorlevel 8 goto cleanup_only",
+        'if exist "%SRC%\\_internal" robocopy "%SRC%\\_internal" "%DST%\\_internal" /MIR /R:5 /W:1 >nul',
+        'if exist "%DST%\\AccessTube.exe" if exist "%DST%\\YouTubeClient.exe" del /F /Q "%DST%\\YouTubeClient.exe" >nul 2>&1',
+        ":cleanup_only",
         'if exist "%TMPDIR%" rmdir /S /Q "%TMPDIR%" >nul 2>&1',
     ]
     if relaunch:
         lines.extend([
             "timeout /t 1 /nobreak >nul",
-            'start "" "%EXE%"',
+            'set "LAUNCH_EXE=%EXE%"',
+            'if exist "%DST%\\AccessTube.exe" set "LAUNCH_EXE=%DST%\\AccessTube.exe"',
+            'start "" "%LAUNCH_EXE%"',
         ])
     lines.extend([
         '(goto) 2>nul & del "%~f0"',

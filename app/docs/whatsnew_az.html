@@ -13,6 +13,20 @@
   <h1>Yeniliklər (Bütün versiyalar) — AccessTube</h1>
   <p>Hazırlayan: <strong>Neyman Agayev</strong> (<a href="mailto:neyman.agayev@gmail.com">neyman.agayev@gmail.com</a>)</p>
 
+  <h2>Versiya 2.3.2 — AccessTube</h2>
+  <ul>
+    <li><strong>Google Hesabı ilə Daxil Olduqda və Axtarışdan Kanal Bölmələrinin Yüklənməsi Düzəldildi:</strong>
+      <ul>
+        <li>Kanal vərəqləri (<em>Videolar, Canlı Yayımlar, Shorts, Podkastlar, Pleylistlər</em>) və kanal daxilində axtarış indi ilk növbədə dəqiq <code>channel_id</code> (<code>UC...</code>) identifikatorundan istifadə edir.</li>
+        <li><code>@handle</code> həll edilməsi proksi ayarlarını sinxronlaşdırır, <code>SOCS=CAI</code> razılıq cookie-sini göndərir və dəyişən Google cookie-lərini sessiyada saxlayır.</li>
+        <li>Açıq kanal bölmələrində hesablı sorğu və ya <code>cookies.txt</code> <code>0</code> nəticə və ya xəta qaytardıqda (vaxtı bitmiş sessiya daxil olmaqla), YouTube Music cookie yenilənməsini və sessiya yoxlamasını pozmadan açıq yükləməyə etibarlı keçid edilir.</li>
+        <li>InnerTube baxış ayrıştırıcısına <code>shortsLockupViewModel</code> dəstəyi əlavə edildi.</li>
+      </ul>
+    </li>
+    <li><strong>Təhlükəsiz Özünü Yeniləmə Sırası:</strong> yeniləyici əvvəlcə <code>AccessTube.exe</code> və kök faylları köçürür, kök köçürülməsi uğursuz olarsa <code>_internal</code> yeniləməsini dayandırır və köhnə <code>YouTubeClient.exe</code> faylını təmizləyir.</li>
+    <li><strong>Ən Son Sabit Kitabxanalar:</strong> bütün əsas asılılıqlar və komponentlər son sabit versiyalara yeniləndi (<code>wxPython 4.4.0</code>, <code>yt-dlp 2026.12.12</code>, <code>yt-dlp-ejs 0.9.0</code>, <code>QuickJS 0.19.0</code>, <code>FFmpeg 9.1</code>, <code>libmpv</code>, <code>google-api-python-client 2.204.1</code>, <code>py7zr 1.1.5</code>, <code>curl_cffi 0.17.1</code>, <code>cryptography 51.0.1</code>, <code>urllib3 2.8.1</code>).</li>
+  </ul>
+
   <h2>Versiya 2.3.1 — AccessTube</h2>
   <ul>
     <li><strong>Köhnə Sistem <code>vulkan-1.dll</code> Olan Kompüterlərdə Başlanğıc Düzəlişi (<code>bin\libmpv-2.dll</code>-də <code>vkGetPhysicalDeviceProperties2</code> xətası):</strong> AccessTube tapılan <code>vulkan-1.dll</code> faylının PE eksport cədvəlini yaddaşa yükləmədən diskdən yoxlayır. Müasir Vulkan 1.1+ sistemlərində doğma fayl işləyir; çatışmayan və ya köhnə (Vulkan 1.0) sistemlərdə isə daxili imzalı <code>bin/deps/vulkan-1.dll</code> avtomatik ön-yüklənir.</li>

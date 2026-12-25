@@ -1472,6 +1472,38 @@ def _extract_videos_from_browse(data: dict[str, Any], limit: int = 50) -> list[V
             )
             if len(items) >= limit:
                 break
+
+        # YouTube Shorts shelf / grid items (shortsLockupViewModel / reelItemRenderer)
+        slvm = node.get("shortsLockupViewModel")
+        if isinstance(slvm, dict):
+            nav_cmd = ((slvm.get("onTap") or {}).get("innertubeCommand") or {})
+            vid = str((nav_cmd.get("reelWatchEndpoint") or {}).get("videoId") or "")
+            if not vid:
+                ent = str(slvm.get("entityId") or "")
+                if ent.startswith("shorts-shelf-item-"):
+                    vid = ent.removeprefix("shorts-shelf-item-")
+            if vid and vid not in seen:
+                seen.add(vid)
+                om = slvm.get("overlayMetadata") or {}
+                title = (
+                    _runs_text(om.get("primaryText"))
+                    or str((om.get("primaryText") or {}).get("content") or "")
+                    or str(slvm.get("accessibilityText") or "").split(" - play Short")[0].strip()
+                    or vid
+                )
+                views = _runs_text(om.get("secondaryText")) or str((om.get("secondaryText") or {}).get("content") or "")
+                items.append(
+                    VideoItem(
+                        video_id=vid,
+                        title=title,
+                        url=f"https://www.youtube.com/shorts/{vid}",
+                        duration_str="Shorts",
+                        published=views,
+                        item_type="video",
+                    )
+                )
+                if len(items) >= limit:
+                    break
     return items
 
 

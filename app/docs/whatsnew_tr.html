@@ -13,6 +13,20 @@
   <h1>Yenilikler (Tüm Sürümler) — AccessTube</h1>
   <p>Geliştirici: <strong>Neyman Agayev</strong> (<a href="mailto:neyman.agayev@gmail.com">neyman.agayev@gmail.com</a>)</p>
 
+  <h2>Sürüm 2.3.2 — AccessTube</h2>
+  <ul>
+    <li><strong>Google Hesabı İle Girişte ve Aramada Kanal Sekmelerinin Yüklenmesi Düzeltildi:</strong>
+      <ul>
+        <li>Kanal sekmeleri (<em>Videolar, Canlı Yayınlar, Shorts, Podcast'ler, Oynatma Listeleri</em>) ve kanal içi arama artık öncelikle kesin <code>channel_id</code> (<code>UC...</code>) kimliğini kullanır.</li>
+        <li><code>@handle</code> çözümlemesi proxy ayarlarını eşitler, <code>SOCS=CAI</code> onay çerezini gönderir ve sunucudan dönen güncel çerezleri oturuma geri işler.</li>
+        <li>Yetkili istek veya <code>cookies.txt</code> herkese açık kanal sekmelerinde <code>0</code> öğe ya da hata döndürürse (süresi dolmuş oturum dahil), YouTube Music çerez yenileme ve oturum denetimini bozmadan herkese açık yedek yüklemeye otomatik geçilir.</li>
+        <li>InnerTube ayrıştırıcısına <code>shortsLockupViewModel</code> desteği eklendi.</li>
+      </ul>
+    </li>
+    <li><strong>Güvenli Kendi Kendine Güncelleme Sırası:</strong> güncelleyici önce <code>AccessTube.exe</code> ve kök dosyaları kopyalar, <code>_internal</code> klasörünü güncellemeden önce kopyalamanın başarılı olduğunu doğrular ve eski <code>YouTubeClient.exe</code> dosyasını temizler.</li>
+    <li><strong>En Güncel Kararlı Kütüphaneler:</strong> uygulama bağımlılıkları ve bileşenleri en son kararlı sürümlere güncellendi (<code>wxPython 4.4.0</code>, <code>yt-dlp 2026.12.12</code>, <code>yt-dlp-ejs 0.9.0</code>, <code>QuickJS 0.19.0</code>, <code>FFmpeg 9.1</code>, <code>libmpv</code>, <code>google-api-python-client 2.204.1</code>, <code>py7zr 1.1.5</code>, <code>curl_cffi 0.17.1</code>, <code>cryptography 51.0.1</code>, <code>urllib3 2.8.1</code>).</li>
+  </ul>
+
   <h2>Sürüm 2.3.1 — AccessTube</h2>
   <ul>
     <li><strong>Eski Sistem <code>vulkan-1.dll</code> Bulunan Bilgisayarlarda Başlatma Düzeltmesi (<code>bin\libmpv-2.dll</code> içinde <code>vkGetPhysicalDeviceProperties2</code> hatası):</strong> AccessTube artık bulunan <code>vulkan-1.dll</code> dosyasının PE dışa aktarım tablosunu belleğe almadan disk üzerinden doğrular. Güncel Vulkan 1.1+ sürücülerinde sistem dosyası kullanılmaya devam eder; eksik veya eski (Vulkan 1.0) sürümlerde ise dahili imzalı <code>bin/deps/vulkan-1.dll</code> otomatik olarak önceden yüklenir.</li>

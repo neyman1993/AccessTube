@@ -14,6 +14,20 @@
   <h1>История изменений (Что нового) — AccessTube</h1>
   <p>Разработчик: <strong>Neyman Agayev</strong> (<a href="mailto:neyman.agayev@gmail.com">neyman.agayev@gmail.com</a>)</p>
 
+  <h2>Версия 2.3.2 — AccessTube</h2>
+  <ul>
+    <li><strong>Исправлена загрузка видео и разделов канала при входе в Google и через поиск:</strong>
+      <ul>
+        <li>При открытии вкладок канала (<em>Видео, Трансляции, Shorts, Подкасты, Плейлисты</em>) и поиске внутри канала теперь приоритетно используется точный <code>channel_id</code> (<code>UC...</code>).</li>
+        <li>Разрешение <code>@handle</code> каналов синхронизирует настройки прокси, передаёт consent-cookie <code>SOCS=CAI</code> и автоматически сохраняет вращающиеся cookies Google обратно в сессию.</li>
+        <li>Если авторизованный запрос или <code>cookies.txt</code> на открытых вкладках канала возвращает <code>0</code> элементов или ошибку (включая истёкшую сессию), выполняется надёжный откат на открытую загрузку без поломки ротации cookies и проверки статуса входа для YouTube Music.</li>
+        <li>Добавлена поддержка карточек <code>shortsLockupViewModel</code> в обзоре InnerTube.</li>
+      </ul>
+    </li>
+    <li><strong>Безопасный порядок самообновления:</strong> автообновлятор сначала обновляет <code>AccessTube.exe</code> и корневые файлы, проверяет успех перед зеркалированием <code>_internal</code> и удаляет устаревший <code>YouTubeClient.exe</code>, исключая смешанное состояние файлов старой и новой версий.</li>
+    <li><strong>Актуальные стабильные библиотеки:</strong> зависимости и компоненты обновлены до последних стабильных версий (<code>wxPython 4.4.0</code>, <code>yt-dlp 2026.12.12</code>, <code>yt-dlp-ejs 0.9.0</code>, <code>QuickJS 0.19.0</code>, <code>FFmpeg 9.1</code>, <code>libmpv</code>, <code>google-api-python-client 2.204.1</code>, <code>py7zr 1.1.5</code>, <code>curl_cffi 0.17.1</code>, <code>cryptography 51.0.1</code>, <code>urllib3 2.8.1</code>).</li>
+  </ul>
+
   <h2>Версия 2.3.1 — AccessTube</h2>
   <ul>
     <li><strong>Исправлен запуск при устаревшем системном <code>vulkan-1.dll</code> (ошибка <code>vkGetPhysicalDeviceProperties2</code> в <code>bin\libmpv-2.dll</code>):</strong> перед загрузкой плеера программа проверяет PE-экспорты найденного <code>vulkan-1.dll</code> прямо с диска. На современных ПК (Vulkan 1.1+) работает родной системный файл Windows; если же <code>vulkan-1.dll</code> отсутствует или устарел (Vulkan 1.0), автоматически предзагружается встроенный подписанный <code>bin/deps/vulkan-1.dll</code>.</li>

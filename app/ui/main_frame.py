@@ -2379,7 +2379,8 @@ class MainFrame(wx.Frame):
         if not item:
             speaker.say(_("msg.select_item"), category="actions")
             return
-        target = item.channel_url or item.channel_id
+        raw_cid = (item.channel_id or "").strip()
+        target = raw_cid if raw_cid.startswith("UC") else (item.channel_url or raw_cid)
         if not target:
             return
         if t.tab_key == "ytm" and tab_kind == "channel_videos":
@@ -2387,7 +2388,7 @@ class MainFrame(wx.Frame):
             if cid:
                 self._show_ytm_browse(cid, title=item.channel or item.title or cid)
                 return
-        msg = _("main.status.loading_channel", channel=item.channel or target)
+        msg = _("main.status.loading_channel", channel=item.channel or item.title or target)
         self.SetStatusText(msg)
         speaker.say(msg, category="search")
         limit = self._get_page_limit()
@@ -2408,7 +2409,8 @@ class MainFrame(wx.Frame):
         if not item:
             speaker.say(_("msg.select_item"), category="actions")
             return
-        target = item.channel_url or item.channel_id
+        raw_cid = (item.channel_id or "").strip()
+        target = raw_cid if raw_cid.startswith("UC") else (item.channel_url or raw_cid)
         ch_name = item.channel or item.title or target
         if not target:
             return
