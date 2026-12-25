@@ -1839,7 +1839,15 @@ def test_v193_features(tmp_path: Path, monkeypatch) -> None:
         if url.endswith("/releases/latest"):
             return _FakeWebResp("https://github.com/neyman1993/AccessTube/releases/tag/v9.9.9", status_code=200, ok=True)
         if "expanded_assets" in url:
-            return _FakeWebResp(url, status_code=200, text='<a href="/neyman1993/AccessTube/releases/download/v9.9.9/AccessTube-windows-x64.zip">zip</a>', ok=True)
+            return _FakeWebResp(
+                url,
+                status_code=200,
+                text=(
+                    '<a href="/neyman1993/AccessTube/releases/download/v9.9.9/AccessTube-windows-x64.zip">zip</a>'
+                    '<a href="/neyman1993/AccessTube/releases/download/v9.9.9/AccessTube_x86.zip">zip32</a>'
+                ),
+                ok=True,
+            )
         if "RELEASE_NOTES.md" in url:
             return _FakeWebResp(url, status_code=200, text="[lang:en]\nWeb fallback works", ok=True)
         return _FakeWebResp(url, status_code=404, ok=False)
@@ -1848,7 +1856,8 @@ def test_v193_features(tmp_path: Path, monkeypatch) -> None:
     upd = check_app_updates(channel="stable")
     assert upd.update_available is True
     assert upd.latest_version == "9.9.9"
-    assert upd.download_url.endswith("AccessTube-windows-x64.zip")
+    expected_zip = "AccessTube-windows-x64.zip" if sys.maxsize > 2**32 else "AccessTube_x86.zip"
+    assert upd.download_url.endswith(expected_zip)
     assert "Web fallback works" in upd.notes
 
     # 4. fixedColumns duration parsing + unwrapping YTM Singles into tracks before albums
@@ -2608,14 +2617,18 @@ def test_v202_engine_updates_queue_description_and_ytm_menu(tmp_path: Path, monk
         lambda *_a, **_kw: {
             "tag_name": "9.1",
             "assets": [
-                {"name": "ffmpeg-9.1-essentials_build.zip", "browser_download_url": "https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip"}
+                {"name": "ffmpeg-9.1-essentials_build.zip", "browser_download_url": "https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip"},
+                {"name": "ffmpeg-n9.1-latest-win32-gpl-9.1.zip", "browser_download_url": "https://github.com/defisym/FFmpeg-Builds-Win32/releases/download/latest/ffmpeg-n9.1-latest-win32-gpl-9.1.zip"},
             ],
         },
     )
     ff_upd = check_ffmpeg_update()
     assert ff_upd.update_available is True
     assert ff_upd.latest_version == "9.1"
-    assert "github.com/GyanD/codexffmpeg" in ff_upd.download_url
+    if sys.maxsize > 2**32:
+        assert "github.com/GyanD/codexffmpeg" in ff_upd.download_url
+    else:
+        assert "github.com/defisym/FFmpeg-Builds-Win32" in ff_upd.download_url
 
     prev_lang = i18n.language_setting
     try:
@@ -3658,6 +3671,7 @@ def test_v210_sapi32_unhurried_finish_after_video_and_docs(tmp_path: Path, monke
 
 def test_vulkan_fallback_and_pe_diagnostics(tmp_path: Path, monkeypatch) -> None:
     import ctypes
+    import sys
     import main as main_mod
     from app import paths as paths_mod
 
@@ -3670,7 +3684,7 @@ def test_vulkan_fallback_and_pe_diagnostics(tmp_path: Path, monkeypatch) -> None
         req_syms = paths_mod.get_pe_imported_symbols(libmpv, "vulkan-1.dll")
         assert "vkGetPhysicalDeviceProperties2" in req_syms
         if deps_vk.is_file():
-            exp_deps = paths_mod.get_pe_exported_symbols(deps_vk, require_64bit=True)
+            exp_deps = paths_mod.get_pe_exported_symbols(deps_vk, require_64bit=(sys.maxsize > 2**32))
             assert set(req_syms).issubset(exp_deps)
         assert paths_mod.diagnose_dll_dependencies(libmpv) == []
 
