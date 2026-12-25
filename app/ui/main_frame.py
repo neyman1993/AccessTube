@@ -4725,6 +4725,10 @@ class MainFrame(wx.Frame):
             event.Veto()
             self._minimize_to_tray()
             return
+        if getattr(self, "_closing_cleaned_up", False):
+            event.Skip()
+            return
+        self._closing_cleaned_up = True
         try:
             self._startup_prompt_queue.clear()
             self._startup_prompt_running = False

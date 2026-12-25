@@ -369,8 +369,13 @@ class MpvPlayer:
 
     def shutdown(self) -> None:
         with self._lock:
+            if getattr(self, "_shut_down", False):
+                return
+            self._shut_down = True
             self._active = False
             try:
-                self._mpv.terminate()
+                if self._mpv is not None:
+                    self._mpv.terminate()
             except Exception:
                 pass
+            self._mpv = None
