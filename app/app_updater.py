@@ -237,11 +237,11 @@ def build_self_update_script(
     if relaunch:
         wait_block.extend([
             "  set /a TRIES+=1",
-            "  if %TRIES% GEQ 30 goto do_copy",
-            "  timeout /t 1 /nobreak >nul",
+            "  if %TRIES% GEQ 45 goto do_copy",
+            "  ping -n 2 127.0.0.1 >nul",
         ])
     else:
-        wait_block.append("  timeout /t 2 /nobreak >nul")
+        wait_block.append("  ping -n 3 127.0.0.1 >nul")
     wait_block.extend([
         "  goto waitloop",
         ")",
@@ -268,7 +268,7 @@ def build_self_update_script(
     ]
     if relaunch:
         lines.extend([
-            "timeout /t 1 /nobreak >nul",
+            "ping -n 2 127.0.0.1 >nul",
             'set "LAUNCH_EXE=%EXE%"',
             'if exist "%DST%\\AccessTube.exe" set "LAUNCH_EXE=%DST%\\AccessTube.exe"',
             'start "" "%LAUNCH_EXE%"',
@@ -344,6 +344,9 @@ def launch_self_update_script(script_path: Path) -> None:
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
     subprocess.Popen(
         ["cmd.exe", "/c", str(script_path)],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
         close_fds=True,
         creationflags=flags,
     )

@@ -101,8 +101,11 @@ def main() -> None:
         app.Destroy()
         return
     frame = MainFrame(config)
+    app.SetTopWindow(frame)
     frame.Show()
     app.MainLoop()
+    if getattr(app, "_accesstube_hard_exit", False) and getattr(sys, "frozen", False):
+        os._exit(0)
 
 
 if __name__ == "__main__":

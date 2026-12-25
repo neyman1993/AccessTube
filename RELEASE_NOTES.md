@@ -5,7 +5,8 @@
   - Разрешение `@handle` канала теперь синхронизирует прокси, передаёт consent-cookie `SOCS=CAI`, при входе в аккаунт сохраняет вращающиеся cookies обратно в сессию и распознаёт `"externalId"`
   - При ошибке, истёкшей сессии или пустом ответе авторизованного InnerTube/cookies для открытых разделов канала («Видео», «Трансляции», «Shorts», «Подкасты», «Плейлисты») программа автоматически переключается на резервный открытый источник без потери статуса истёкшей сессии и без поломки продления cookies YouTube / YouTube Music
   - В парсер обзора InnerTube добавлено извлечение карточек `shortsLockupViewModel`
-- **Безопасный порядок обновления приложения (защита от несовпадения `.exe` и `_internal`)**:
+- **Исправлен автоматический перезапуск после обновления и безопасный порядок файлов**:
+  - Устранена проблема, из-за которой при подтверждении перезапуска старая версия оставалась открытой до ручного выхода пользователя: закрываются модальные окна (включая Настройки), очищается очередь фоновых диалогов, обходится сворачивание в трей, а скрытый обновлятор использует `ping` вместо `timeout` (без ошибок перенаправления ввода в скрытой консоли) и сразу запускает новую версию
   - Скрипт автообновления теперь сначала копирует `AccessTube.exe` и корневые файлы, прерывает обновление `_internal` при критической ошибке копирования корня и удаляет устаревший `YouTubeClient.exe`, исключая ошибки запуска вроде несоответствия библиотек `urllib3` / `app` после обновления старых версий
 - **Обновление всех библиотек и компонентов до актуальных стабильных версий**:
   - Вся пакетная база (`wxPython 4.4.0`, `yt-dlp-ejs 0.9.0`, `QuickJS 0.19.0`, `google-api-python-client 2.204.1`, `google-auth-oauthlib 1.6.0`, `py7zr 1.1.5`, `curl_cffi 0.17.1`, `cryptography 51.0.1`, `urllib3 2.8.1`) и сборка обновлены до последних стабильных релизов
@@ -94,7 +95,8 @@
   - `@handle` çözümlemesi proxy ayarlarını eşitler, `SOCS=CAI` onay çerezini gönderir, Google oturum çerezlerini otomatik yeniler ve `"externalId"` alanını tanır
   - Herkese açık kanal sekmelerinde yetkili InnerTube isteği veya `cookies.txt` hata verir ya da `0` öğe döndürürse (süresi dolmuş oturum dahil), YouTube Music çerez yenilemesini ve oturum denetimini bozmadan otomatik olarak herkese açık kaynağa geçilir
   - InnerTube ayrıştırıcısına `shortsLockupViewModel` desteği eklendi
-- **Güvenli Kendi Kendine Güncelleme Sırası**:
+- **Otomatik Güncelleme Sonrası Yeniden Başlatma Düzeltildi ve Güvenli Dosya Sırası Sağlandı**:
+  - Güncelleme sonrasında yeniden başlatma onaylandığında eski pencerenin el ile kapatılana kadar açık kalması sorunu giderildi: açık modal pencereler (Ayarlar dahil) ve başlangıç kuyruğu kapatılır, sistem tepsisine küçültme aktif olsa bile program temiz şekilde kapanır ve gizli güncelleyici `timeout` yerine `ping` kullanarak yeni sürümü otomatik açar
   - Güncelleyici artık önce `AccessTube.exe` ve kök dosyaları kopyalar, kök kopyalama başarısız olursa `_internal` güncellemesini durdurur ve eski `YouTubeClient.exe` dosyasını siler
 - **En Güncel Kararlı Kütüphaneler ve Bileşenler**:
   - Python bağımlılıkları ve motorlar (`wxPython 4.4.0`, `yt-dlp 2026.12.12`, `yt-dlp-ejs 0.9.0`, `QuickJS 0.19.0`, `FFmpeg 9.1`, `libmpv`, `google-api-python-client 2.204.1`, `google-auth-oauthlib 1.6.0`, `py7zr 1.1.5`, `curl_cffi 0.17.1`, `cryptography 51.0.1`, `urllib3 2.8.1`) en son kararlı sürümlere güncellendi
@@ -183,7 +185,8 @@
   - `@handle` resolution syncs proxy settings, sends the `SOCS=CAI` consent cookie, preserves rotating Google session cookies back into the active session, and recognizes `"externalId"`
   - When authenticated browsing or `cookies.txt` returns an error, expired-session error, or `0` items on public channel tabs, AccessTube automatically falls back to unauthenticated loading without losing `expired` status or breaking YouTube / YouTube Music cookie rotation
   - Added `shortsLockupViewModel` extraction to InnerTube browse parsing
-- **Safer Self-Update Order**:
+- **Fixed Automatic Restart After App Update & Safer File Order**:
+  - Fixed the bug where confirming "Restart now" after an automatic update left the old version open until the user closed it manually: active modal dialogs (such as Settings) and queued startup prompts unwind cleanly, forced quit bypasses tray minimization, and the detached updater uses `ping` instead of `timeout` (avoiding console input-redirection failures) before launching the new version automatically
   - The updater script now copies `AccessTube.exe` and root files before mirroring `_internal`, aborts mirroring if root copy hits a fatal error, and removes legacy `YouTubeClient.exe`, preventing mixed old-EXE / new-`_internal` startup crashes
 - **Latest Stable Dependencies & Components**:
   - Updated Python packages and companion engines (`wxPython 4.4.0`, `yt-dlp 2026.12.12`, `yt-dlp-ejs 0.9.0`, `QuickJS 0.19.0`, `FFmpeg 9.1`, `libmpv`, `google-api-python-client 2.204.1`, `google-auth-oauthlib 1.6.0`, `py7zr 1.1.5`, `curl_cffi 0.17.1`, `cryptography 51.0.1`, `urllib3 2.8.1`) to the latest stable releases
@@ -272,7 +275,8 @@
   - `@handle` həll edilməsi proksi ayarlarını sinxronlaşdırır, `SOCS=CAI` razılıq cookie-sini göndərir, Google oturum cookie-lərini avtomatik yeniləyir və `"externalId"` sahəsini tanıyır
   - Açıq kanal bölmələrində hesablı InnerTube sorğusu və ya `cookies.txt` xəta verdikdə və ya `0` element qaytardıqda (vaxtı bitmiş sessiya daxil olmaqla), YouTube Music cookie yenilənməsini və sessiya yoxlamasını pozmadan avtomatik olaraq açıq mənbəyə keçid edilir
   - InnerTube baxış ayrıştırıcısına `shortsLockupViewModel` dəstəyi əlavə edildi
-- **Təhlükəsiz Özünü Yeniləmə Sırası**:
+- **Avtomatik Yenilənmədən Sonra Yenidən Başlatma Düzəldildi və Təhlükəsiz Fayl Sırası Təmin Edildi**:
+  - Yenilənmədən sonra yenidən başlatmanı təsdiqlədikdə köhnə proqramın istifadəçi əl ilə bağlayana qədər açıq qalması problemi aradan qaldırıldı: açıq modal pəncərələr (Tənzimləmələr daxil) və başlanğıc növbəsi təmiz bağlanır, sistem treyinə yığma aktiv olsa belə proses tam bağlanır və gizli yeniləyici `timeout` əvəzinə `ping` istifadə edərək yeni versiyanı avtomatik açır
   - Yeniləyici indi əvvəlcə `AccessTube.exe` və kök faylları köçürür, kök köçürülməsi uğursuz olarsa `_internal` yeniləməsini dayandırır və köhnə `YouTubeClient.exe` faylını silir
 - **Ən Son Sabit Kitabxanalar və Komponentlər**:
   - Python asılılıqları və mühərriklər (`wxPython 4.4.0`, `yt-dlp 2026.12.12`, `yt-dlp-ejs 0.9.0`, `QuickJS 0.19.0`, `FFmpeg 9.1`, `libmpv`, `google-api-python-client 2.204.1`, `google-auth-oauthlib 1.6.0`, `py7zr 1.1.5`, `curl_cffi 0.17.1`, `cryptography 51.0.1`, `urllib3 2.8.1`) son sabit versiyalara yeniləndi

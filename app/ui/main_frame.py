@@ -4232,9 +4232,10 @@ class MainFrame(wx.Frame):
                     self._build_menubar()
 
     def _relaunch_app(self) -> None:
+        self._relaunching_for_update = True
         cmd = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, str(APP_DIR / "main.py")]
         subprocess.Popen(cmd, close_fds=True)
-        wx.CallAfter(self.Close)
+        wx.CallAfter(lambda: self._quit_app(for_relaunch=True))
 
     def _show_about(self) -> None:
         with AboutDialog(self) as dlg:
@@ -4658,7 +4659,7 @@ class MainFrame(wx.Frame):
                 with AppUpdateDialog(self, ares) as dlg:
                     dlg.ShowModal()
         finally:
-            if done_cb:
+            if done_cb and not getattr(self, "_relaunching_for_update", False):
                 done_cb()
 
     def _announce_status(self, msg: str, category: str = "actions") -> None:
@@ -4694,15 +4695,41 @@ class MainFrame(wx.Frame):
             wx.CallAfter(self._minimize_to_tray)
         event.Skip()
 
-    def _quit_app(self) -> None:
+    def _quit_app(self, for_relaunch: bool = False) -> None:
+        if not self or self.IsBeingDeleted():
+            return
         self._force_quit = True
-        self.Close()
+        self._relaunching_for_update = bool(for_relaunch or getattr(self, "_relaunching_for_update", False))
+        try:
+            self._startup_prompt_queue.clear()
+            self._startup_prompt_running = False
+        except Exception:
+            pass
+        app = wx.GetApp()
+        if for_relaunch and app is not None:
+            app._accesstube_hard_exit = True
+        for win in list(wx.GetTopLevelWindows()):
+            if win is self:
+                continue
+            try:
+                if isinstance(win, wx.Dialog) and win.IsModal():
+                    win.EndModal(wx.ID_CANCEL)
+                elif isinstance(win, wx.Dialog):
+                    win.Close()
+            except Exception:
+                pass
+        self.Close(True)
 
     def _on_close(self, event: wx.CloseEvent) -> None:
         if not self._force_quit and self.config.get("minimize_to_tray", default=False):
             event.Veto()
             self._minimize_to_tray()
             return
+        try:
+            self._startup_prompt_queue.clear()
+            self._startup_prompt_running = False
+        except Exception:
+            pass
         self._save_current_resume_pos()
         self._unregister_tray_restore_hotkey()
         self._unregister_custom_global_hotkeys()
@@ -4735,3 +4762,7 @@ class MainFrame(wx.Frame):
                 pass
         self.player.shutdown()
         event.Skip()
+        if self._force_quit:
+            app = wx.GetApp()
+            if app is not None and getattr(app, "IsMainLoopRunning", lambda: False)():
+                wx.CallAfter(app.ExitMainLoop)

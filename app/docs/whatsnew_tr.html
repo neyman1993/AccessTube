@@ -23,7 +23,12 @@
         <li>InnerTube ayrıştırıcısına <code>shortsLockupViewModel</code> desteği eklendi.</li>
       </ul>
     </li>
-    <li><strong>Güvenli Kendi Kendine Güncelleme Sırası:</strong> güncelleyici önce <code>AccessTube.exe</code> ve kök dosyaları kopyalar, <code>_internal</code> klasörünü güncellemeden önce kopyalamanın başarılı olduğunu doğrular ve eski <code>YouTubeClient.exe</code> dosyasını temizler.</li>
+    <li><strong>Otomatik Güncelleme Sonrası Yeniden Başlatma Düzeltildi ve Güvenli Dosya Sırası Sağlandı:</strong>
+      <ul>
+        <li>Güncelleme sonrasında yeniden başlatma onaylandığında eski pencerenin kullanıcı el ile kapatana kadar açık kalması sorunu giderildi: artık açık modal pencereler (Ayarlar dahil) ve başlangıç kuyruğu kapatılır, uygulama tepsiye küçültme açık olsa bile temiz şekilde kapanır ve güncelleyici gizli konsolda hata vermeyen bekleme yöntemiyle (<code>timeout</code> yerine <code>ping</code>) yeni sürümü otomatik başlatır.</li>
+        <li>Güncelleyici önce <code>AccessTube.exe</code> ve kök dosyaları kopyalar, <code>_internal</code> klasörünü güncellemeden önce kopyalamanın başarılı olduğunu doğrular ve eski <code>YouTubeClient.exe</code> dosyasını temizler.</li>
+      </ul>
+    </li>
     <li><strong>En Güncel Kararlı Kütüphaneler:</strong> uygulama bağımlılıkları ve bileşenleri en son kararlı sürümlere güncellendi (<code>wxPython 4.4.0</code>, <code>yt-dlp 2026.12.12</code>, <code>yt-dlp-ejs 0.9.0</code>, <code>QuickJS 0.19.0</code>, <code>FFmpeg 9.1</code>, <code>libmpv</code>, <code>google-api-python-client 2.204.1</code>, <code>py7zr 1.1.5</code>, <code>curl_cffi 0.17.1</code>, <code>cryptography 51.0.1</code>, <code>urllib3 2.8.1</code>).</li>
   </ul>
 

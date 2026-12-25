@@ -4309,6 +4309,86 @@ def test_v231_channel_fallback_and_updater_safety(tmp_path: Path, monkeypatch) -
         assert calls == [True]
 
 
+def test_v232_auto_restart_unwinds_modals_and_no_timeout_wait(tmp_path: Path, monkeypatch) -> None:
+    """Verify detached self-updater uses ping (no timeout input redirection error) and auto-restart closes modals & MainFrame."""
+    import wx
+    from app.app_updater import AppUpdateResult, build_self_update_script
+    from app.config import ConfigManager
+    from app.ui.details_dialogs import AppUpdateDialog
+    from app.ui.main_frame import MainFrame
+
+    # 1. Detached batch script avoids timeout.exe (which fails under CREATE_NO_WINDOW without stdin)
+    ext_root = tmp_path / "ext" / "AccessTube"
+    ext_root.mkdir(parents=True)
+    (ext_root / "AccessTube.exe").write_bytes(b"MZ")
+    script = build_self_update_script(
+        54321,
+        ext_root,
+        tmp_path / "app",
+        tmp_path / "app" / "AccessTube.exe",
+        tmp_path / "tmp",
+        relaunch=True,
+    )
+    txt = script.read_text(encoding="utf-8")
+    assert "timeout /t" not in txt
+    assert "ping -n 2 127.0.0.1" in txt
+    script.unlink(missing_ok=True)
+
+    # 2. AppUpdateDialog._finish_self_update unwinds enclosing modal dialog and calls MainFrame._quit_app(for_relaunch=True)
+    app = wx.App(False)
+    try:
+        cfg = ConfigManager(tmp_path / "cfg_restart.json")
+        cfg.data["minimize_to_tray"] = True
+        frame = MainFrame(cfg)
+        app.SetTopWindow(frame)
+        frame._startup_prompt_queue.append(lambda _cb: None)
+
+        parent_dlg = wx.Dialog(frame, title="Settings Test")
+        upd_res = AppUpdateResult(
+            current_version="2.3.1",
+            latest_version="2.3.2",
+            update_available=True,
+            channel="stable",
+            release_url="https://example.invalid/release",
+            download_url="https://example.invalid/asset.zip",
+            notes="Notes",
+        )
+        upd_dlg = AppUpdateDialog(parent_dlg, upd_res)
+
+        launched: list[Path] = []
+        end_calls: list[tuple[object, int]] = []
+        quit_calls: list[bool] = []
+
+        monkeypatch.setattr("wx.MessageBox", lambda *a, **kw: wx.YES)
+        monkeypatch.setattr("app.app_updater.launch_self_update_script", lambda p: launched.append(p))
+        monkeypatch.setattr(upd_dlg, "EndModal", lambda code: end_calls.append(("child", code)))
+        monkeypatch.setattr(parent_dlg, "IsModal", lambda: True)
+        monkeypatch.setattr(parent_dlg, "EndModal", lambda code: end_calls.append(("parent", code)))
+        orig_quit = frame._quit_app
+        post_quit_state: dict[str, object] = {}
+
+        def _spy_quit(for_relaunch: bool = False):
+            quit_calls.append(bool(for_relaunch))
+            orig_quit(for_relaunch=for_relaunch)
+            post_quit_state["force_quit"] = bool(frame._force_quit)
+            post_quit_state["queue_len"] = len(frame._startup_prompt_queue)
+
+        monkeypatch.setattr(frame, "_quit_app", _spy_quit)
+
+        upd_dlg._finish_self_update(ext_root, tmp_path / "tmp_upd")
+        app.ProcessPendingEvents()
+
+        assert len(launched) == 1
+        launched[0].unlink(missing_ok=True)
+        assert ("child", wx.ID_OK) in end_calls
+        assert ("parent", wx.ID_CANCEL) in end_calls
+        assert quit_calls == [True]
+        assert post_quit_state == {"force_quit": True, "queue_len": 0}
+        assert getattr(app, "_accesstube_hard_exit", False) is True
+    finally:
+        app.Destroy()
+
+
 
 
 

@@ -1686,14 +1686,45 @@ class AppUpdateDialog(wx.Dialog):
 
         if relaunch_now:
             speaker.say(_("settings.app_upd_restarting"))
-            self.EndModal(wx.ID_OK)
             app = wx.GetApp()
-            top = app.GetTopWindow() if app else None
-            if top:
+            # Walk up parent chain to locate MainFrame and collect any enclosing modal dialogs (e.g. SettingsDialog).
+            modal_ancestors: list[wx.Dialog] = []
+            cur = self.GetParent()
+            root_frame = None
+            while cur is not None:
+                if isinstance(cur, wx.Dialog):
+                    modal_ancestors.append(cur)
+                elif isinstance(cur, wx.Frame):
+                    root_frame = cur
+                    break
+                cur = cur.GetParent()
+            top = root_frame or (app.GetTopWindow() if app else None)
+            if top is not None:
+                top._relaunching_for_update = True
+
+            self.EndModal(wx.ID_OK)
+            for parent_dlg in modal_ancestors:
+                try:
+                    if parent_dlg and parent_dlg.IsModal():
+                        parent_dlg.EndModal(wx.ID_CANCEL)
+                    elif parent_dlg:
+                        parent_dlg.Close()
+                except Exception:
+                    pass
+
+            if top is not None:
                 if hasattr(top, "_quit_app"):
-                    wx.CallAfter(top._quit_app)
+                    wx.CallAfter(lambda t=top: t._quit_app(for_relaunch=True))
                 else:
-                    wx.CallAfter(top.Close)
+                    wx.CallAfter(lambda t=top: t.Close(True))
+            elif app is not None:
+                wx.CallAfter(app.ExitMainLoop)
+
+            if getattr(sys, "frozen", False):
+                # Fallback watchdog so stale C/COM threads cannot keep the old .exe locked after cleanup.
+                t = threading.Timer(2.5, os._exit, args=(0,))
+                t.daemon = True
+                t.start()
         else:
             msg = _("settings.app_upd_deferred")
             self.progress_lbl.SetLabel(msg)
