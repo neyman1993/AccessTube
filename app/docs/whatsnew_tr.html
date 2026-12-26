@@ -13,6 +13,23 @@
   <h1>Yenilikler (Tüm Sürümler) — AccessTube</h1>
   <p>Geliştirici: <strong>Neyman Agayev</strong> (<a href="mailto:neyman.agayev@gmail.com">neyman.agayev@gmail.com</a>)</p>
 
+  <h2>Sürüm 2.3.4 — AccessTube</h2>
+  <ul>
+    <li><strong>Google / YouTube Oturum Kararlılığı İyileştirildi ve Yanlış Çıkışa Karşı Koruma Eklendi:</strong>
+      <ul>
+        <li><code>yt-dlp</code> (<code>data/cookies.txt</code>) ile <code>InnerTubeAuthClient</code> (<code>data/innertube_session.json</code>) arasında yenilenen oturum çerezleri (<code>SIDCC</code>, <code>__Secure-1PSIDCC</code>, <code>__Secure-3PSIDCC</code> vb.) atomik dosya yazımıyla çift yönlü eşitlenir; böylece çelişkili eski belirteçler yüzünden oturumun düşmesi engellenir.</li>
+        <li>Yanıtlardan çerez güncellemesi yalnızca meşru oturum çerezleriyle (<code>AUTH_COOKIE_NAMES</code>) sınırlandırıldı; süresi dolmuş, üçüncü taraf ve ziyaretçi/tercih çerezleri (<code>VISITOR_INFO1_LIVE</code>, <code>PREF</code>, <code>SOCS</code>) yoksayılır ve HTTP oturumu istekler arasında temizlenir.</li>
+        <li><code>verify_session()</code> ve YouTube Music kitaplık denetimi, <code>music.youtube.com</code> (<code>WEB_REMIX</code>) tarafındaki geçici veya eksik yanıtlarda oturumu hemen düşürmeden önce <code>www.youtube.com</code> üzerinden çapraz doğrulama yapar.</li>
+      </ul>
+    </li>
+    <li><strong>Gizlilik Korumalı Oturum Hata Günlüğü (<code>data/error.log</code>):</strong>
+      <ul>
+        <li>Teknik hata günlüğü (<strong>Ayarlar → Genel</strong>) açıkken oturum doğrulama sorunları, HTTP <code>401</code>/<code>403</code>, <code>logged_in=0</code> yanıtları ve yakalanan oturum istisnaları <code>[AUTH]</code> etiketiyle kaydedilir.</li>
+        <li>Temizleme filtresi e-postaları, kullanıcı adlarını, parolaları, <code>Authorization</code> / <code>SAPISIDHASH</code> başlıklarını ve ham çerez değerlerini otomatik olarak kaldırır.</li>
+      </ul>
+    </li>
+  </ul>
+
   <h2>Sürüm 2.3.3 — AccessTube</h2>
   <ul>
     <li><strong>Eşzamanlı Windows x64 ve 32-bit Windows x86 Desteği:</strong>

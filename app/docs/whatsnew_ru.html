@@ -14,6 +14,23 @@
   <h1>История изменений (Что нового) — AccessTube</h1>
   <p>Разработчик: <strong>Neyman Agayev</strong> (<a href="mailto:neyman.agayev@gmail.com">neyman.agayev@gmail.com</a>)</p>
 
+  <h2>Версия 2.3.4 — AccessTube</h2>
+  <ul>
+    <li><strong>Стабильность авторизации Google / YouTube и защита от ложного сброса сессии:</strong>
+      <ul>
+        <li>Добавлена двусторонняя синхронизация вращающихся cookies (<code>SIDCC</code>, <code>__Secure-1PSIDCC</code>, <code>__Secure-3PSIDCC</code> и др.) между <code>yt-dlp</code> (<code>data/cookies.txt</code>) и <code>InnerTubeAuthClient</code> (<code>data/innertube_session.json</code>) с атомарной записью файлов, исключающая отправку конфликтующих устаревших токенов.</li>
+        <li>Обновление cookies из HTTP-ответов ограничено только авторизационными именами (<code>AUTH_COOKIE_NAMES</code>); гостевые, просроченные и сторонние cookies (<code>VISITOR_INFO1_LIVE</code>, <code>PREF</code>, <code>SOCS</code>) отсекаются, а внутренний cookie-jar HTTP-сессии очищается между запросами.</li>
+        <li>Перед признанием сессии истёкшей при проблемах на <code>music.youtube.com</code> (<code>WEB_REMIX</code>) теперь выполняется перекрёстная проверка через <code>www.youtube.com</code>, а временные сетевые ошибки не сбрасывают статус аккаунта.</li>
+      </ul>
+    </li>
+    <li><strong>Безопасное техническое логирование проблем авторизации (<code>data/error.log</code>):</strong>
+      <ul>
+        <li>При включённом техническом логе в <strong>Настройки → Общие</strong> ошибки проверки входа, HTTP <code>401</code>/<code>403</code>, ответы <code>logged_in=0</code>, синхронизация cookies и скрытые исключения авторизации пишутся в <code>error.log</code> с тегом <code>[AUTH]</code>.</li>
+        <li>Строгий фильтр удаляет email-адреса, пароли, логины, заголовки <code>Authorization</code> / <code>SAPISIDHASH</code> и значения cookies — в журнал попадают только технические детали.</li>
+      </ul>
+    </li>
+  </ul>
+
   <h2>Версия 2.3.3 — AccessTube</h2>
   <ul>
     <li><strong>Одновременная поддержка Windows x64 и 32-битной Windows x86:</strong>

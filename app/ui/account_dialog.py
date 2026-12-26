@@ -7,6 +7,7 @@ import wx
 from app.accessibility import copy_text_to_clipboard, speaker
 from app.auth_service import AuthAndSubscriptionsService
 from app.config import ConfigManager
+from app.error_logger import error_logger
 from app.i18n import _
 from app.innertube_client import (
     BrowserLoginError,
@@ -270,9 +271,11 @@ class AccountDialog(wx.Dialog):
     def _verify_state_bg(self) -> None:
         try:
             state = self.auth.verify_google_session()
+            if state == "expired":
+                error_logger.log_auth_issue("AccountDialog verify returned expired")
             wx.CallAfter(self._on_background_verify_done, state)
-        except Exception:
-            pass
+        except Exception as exc:
+            error_logger.log_auth_issue("AccountDialog background verify crashed", exc=exc)
 
     def _on_background_verify_done(self, state: str) -> None:
         if not self or self.IsBeingDeleted():
@@ -333,6 +336,7 @@ class AccountDialog(wx.Dialog):
                 subs = self.auth.sync_google_subscriptions()
                 wx.CallAfter(self._on_signin_done, len(subs), None)
             except Exception as exc:
+                error_logger.log_auth_issue("Browser sign-in failed", exc=exc)
                 wx.CallAfter(self._on_signin_done, 0, self._format_login_error(exc))
 
         threading.Thread(target=_worker, daemon=True).start()
@@ -353,6 +357,7 @@ class AccountDialog(wx.Dialog):
                 wx.CallAfter(self._on_signin_done, len(subs), None)
             except Exception as exc:
                 code = exc.code if isinstance(exc, BrowserLoginError) else getattr(exc, "code", "")
+                error_logger.log_auth_issue("Browser cookie import failed", f"code={code or 'unknown'}", exc=exc)
                 if allow_prompt and code in ("browser_not_found", "no_session"):
                     wx.CallAfter(self._handle_firefox_missing_or_empty, code, exc)
                     return

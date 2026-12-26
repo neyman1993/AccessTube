@@ -2100,11 +2100,13 @@ class MainFrame(wx.Frame):
         return None
 
     def _on_startup_session_expired(self) -> None:
+        error_logger.log_auth_issue("Startup verify reported expired session")
         if not self or self.IsBeingDeleted():
             return
         self._announce_status(_("account.msg_session_expired"), category="actions")
 
     def _handle_session_expired(self, detail: str = "") -> None:
+        error_logger.log_auth_issue("UI handled expired session prompt", detail or "source=ui")
         if not self or self.IsBeingDeleted():
             return
         short_msg = _("msg.session_expired_short")
@@ -4391,8 +4393,8 @@ class MainFrame(wx.Frame):
                     st = self.auth.verify_google_session()
                     if st == "expired":
                         wx.CallAfter(self._on_startup_session_expired)
-                except Exception:
-                    pass
+                except Exception as exc:
+                    error_logger.log_auth_issue("Startup session verification error", exc=exc)
             if check_app:
                 try:
                     ares = check_app_updates(channel="stable")

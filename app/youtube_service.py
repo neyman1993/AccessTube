@@ -7,6 +7,7 @@ import os
 import re
 import threading
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
@@ -16,6 +17,7 @@ import requests
 import yt_dlp
 
 from app.config import ConfigManager, build_proxy_url, build_requests_proxies
+from app.error_logger import error_logger
 from app.paths import BIN_DIR, DATA_DIR, find_binary, resolve_cookies_file, resolve_download_folder
 
 
@@ -167,6 +169,21 @@ class YouTubeService:
     def _sync_http_proxies(self) -> None:
         proxies = self._get_proxies()
         self._http.proxies = dict(proxies) if proxies else {}
+
+    @contextmanager
+    def _open_ydl(self, opts: dict[str, Any]):
+        cookiefile = opts.get("cookiefile")
+        try:
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                yield ydl
+        finally:
+            if cookiefile:
+                try:
+                    from app.innertube_client import InnerTubeAuthClient
+
+                    InnerTubeAuthClient.sync_active_from_cookies_txt(Path(str(cookiefile)))
+                except Exception:
+                    pass
 
     def _enabled_sponsorblock_categories(self) -> list[str]:
         sb = self.config.get("sponsorblock", default={}) or {}
@@ -584,6 +601,12 @@ class YouTubeService:
                         "Authorization": f"SAPISIDHASH {ts}_{digest}",
                         "Cookie": cookie_hdr,
                     }
+        jar = getattr(self._http, "cookies", None)
+        if jar is not None and hasattr(jar, "clear"):
+            try:
+                jar.clear()
+            except Exception:
+                pass
         resp = self._http.post(
             f"https://music.youtube.com/youtubei/v1/{endpoint}",
             params=params,
@@ -591,11 +614,13 @@ class YouTubeService:
             json=payload,
             timeout=12,
         )
-        if has_auth and hasattr(auth_client, "update_cookies_from_response"):
+        status = int(getattr(resp, "status_code", 200) or 200)
+        if has_auth and status < 400 and hasattr(auth_client, "update_cookies_from_response"):
             auth_client.update_cookies_from_response(resp)
-        if has_auth and getattr(resp, "status_code", 200) in (401, 403):
+        if has_auth and status in (401, 403):
             if hasattr(auth_client, "session_state"):
                 auth_client.session_state = "expired"
+            error_logger.log_auth_issue("YTM InnerTube request unauthorized", f"endpoint={endpoint}, status={status}")
             raise SessionExpiredError("YouTube Music session expired.")
         resp.raise_for_status()
         data = resp.json()
@@ -603,6 +628,7 @@ class YouTubeService:
             li = _response_logged_in_state(data)
             if li is False and hasattr(auth_client, "session_state"):
                 auth_client.session_state = "expired"
+                error_logger.log_auth_issue("YTM InnerTube response marked guest", f"endpoint={endpoint}, logged_in=False")
             elif li is True and getattr(auth_client, "session_state", "") == "saved":
                 auth_client.session_state = "verified"
         return data
@@ -1105,12 +1131,23 @@ class YouTubeService:
             if first_data is not None:
                 li = _response_logged_in_state(first_data)
                 has_sec = _ytm_library_has_sections(first_data)
-                if li is False or (
-                    not has_sec and (auth_client is None or getattr(auth_client, "session_state", "saved") != "verified")
-                ):
-                    if auth_client is not None and li is False and hasattr(auth_client, "session_state"):
+                if li is False:
+                    if auth_client is not None and hasattr(auth_client, "session_state"):
                         auth_client.session_state = "expired"
+                    error_logger.log_auth_issue("YTM library marked guest", f"browse_id={browse_id}, logged_in=False")
                     raise SessionExpiredError("YouTube Music library returned no sections (session expired or logged out).")
+                if not has_sec and (auth_client is None or getattr(auth_client, "session_state", "saved") != "verified"):
+                    verified_state = (
+                        auth_client.verify_session()
+                        if (auth_client is not None and hasattr(auth_client, "verify_session"))
+                        else "expired"
+                    )
+                    error_logger.log_auth_issue(
+                        "YTM library returned no sections",
+                        f"browse_id={browse_id}, logged_in={li}, verify_state={verified_state}",
+                    )
+                    if verified_state == "expired":
+                        raise SessionExpiredError("YouTube Music library returned no sections (session expired or logged out).")
 
         if browse_id == "FEmusic_explore" and start == 1 and items:
             items = self._unwrap_ytm_explore_singles_and_prioritize_tracks(items, auth_client=auth_client, gl=gl)
@@ -1690,7 +1727,7 @@ class YouTubeService:
             opts["playliststart"] = start_idx
             search_spec = f"ytsearch500:{q}"
 
-        with yt_dlp.YoutubeDL(opts) as ydl:
+        with self._open_ydl(opts) as ydl:
             info = ydl.extract_info(search_spec, download=False)
 
         entries = list((info or {}).get("entries") or [])
@@ -1734,7 +1771,7 @@ class YouTubeService:
         elif unlimited_cap > 0:
             opts["playlistend"] = start_idx + unlimited_cap - 1
 
-        with yt_dlp.YoutubeDL(opts) as ydl:
+        with self._open_ydl(opts) as ydl:
             info = ydl.extract_info(url, download=False)
 
         if not info:
@@ -1881,10 +1918,25 @@ class YouTubeService:
             hdrs = {"User-Agent": "Mozilla/5.0"}
             cookie_hdr = str(getattr(auth_client, "cookie_header", "") or "") if auth_client else ""
             hdrs["Cookie"] = f"SOCS=CAI; {cookie_hdr}" if cookie_hdr else "SOCS=CAI"
+            jar = getattr(self._http, "cookies", None)
+            if jar is not None and hasattr(jar, "clear"):
+                try:
+                    jar.clear()
+                except Exception:
+                    pass
             r = self._http.get(url, headers=hdrs, timeout=12)
-            if auth_client is not None and hasattr(auth_client, "update_cookies_from_response"):
-                auth_client.update_cookies_from_response(r)
+            if jar is not None and hasattr(jar, "clear"):
+                try:
+                    jar.clear()
+                except Exception:
+                    pass
             if r.ok:
+                if (
+                    cookie_hdr
+                    and auth_client is not None
+                    and hasattr(auth_client, "update_cookies_from_response")
+                ):
+                    auth_client.update_cookies_from_response(r)
                 m = (
                     re.search(r'"browseId":"(UC[A-Za-z0-9_-]{20,})"', r.text)
                     or re.search(r'"channelId":"(UC[A-Za-z0-9_-]{20,})"', r.text)
@@ -2342,7 +2394,7 @@ class YouTubeService:
                 first_call = False
                 if auth_client is not None and getattr(auth_client, "is_valid", lambda: False)():
                     r_home = self._http.get("https://www.youtube.com/shorts", headers=hdr, timeout=12)
-                    if hasattr(auth_client, "update_cookies_from_response"):
+                    if getattr(r_home, "ok", True) and hasattr(auth_client, "update_cookies_from_response"):
                         auth_client.update_cookies_from_response(r_home)
                     m_init = re.search(r"var ytInitialData = (\{.*?\});</script>", r_home.text)
                     init_d = json.loads(m_init.group(1)) if m_init else {}
@@ -2544,9 +2596,9 @@ class YouTubeService:
             if cookie_hdr:
                 hdr["Cookie"] = cookie_hdr
             r = self._http.get("https://www.youtube.com/live", headers=hdr, timeout=15)
-            if auth_client is not None and hasattr(auth_client, "update_cookies_from_response"):
-                auth_client.update_cookies_from_response(r)
             r.raise_for_status()
+            if cookie_hdr and auth_client is not None and hasattr(auth_client, "update_cookies_from_response"):
+                auth_client.update_cookies_from_response(r)
             m_init = re.search(r"var ytInitialData = (\{.*?\});</script>", r.text)
             init_d = json.loads(m_init.group(1)) if m_init else {}
             extracted = _extract_videos_from_browse(init_d, limit=max(80, target_count * 2))
@@ -2571,7 +2623,7 @@ class YouTubeService:
     def get_video_details(self, url: str) -> VideoDetails:
         opts = self._build_base_opts()
         opts["skip_download"] = True
-        with yt_dlp.YoutubeDL(opts) as ydl:
+        with self._open_ydl(opts) as ydl:
             info = ydl.extract_info(url, download=False)
         if not info:
             raise RuntimeError("Could not extract video details.")
@@ -2637,7 +2689,7 @@ class YouTubeService:
                 "comment_sort": ["new" if sort_mode == "newest" else "top"],
             }
         }
-        with yt_dlp.YoutubeDL(opts) as ydl:
+        with self._open_ydl(opts) as ydl:
             info = ydl.extract_info(url, download=False)
         if not info:
             return [], None
@@ -3331,7 +3383,7 @@ class YouTubeService:
         last_exc: Exception | None = None
         for attempt_opts in candidates:
             try:
-                with yt_dlp.YoutubeDL(attempt_opts) as ydl:
+                with self._open_ydl(attempt_opts) as ydl:
                     info = ydl.extract_info(url, download=False)
                 if info:
                     return info
@@ -3597,7 +3649,7 @@ class YouTubeService:
         opts["postprocessor_hooks"] = [_pp_hook]
 
         def _run_dl(dl_opts: dict[str, Any]) -> None:
-            with yt_dlp.YoutubeDL(dl_opts) as ydl:
+            with self._open_ydl(dl_opts) as ydl:
                 info = ydl.extract_info(url, download=True)
                 if not final_path["value"] and info:
                     requested = info.get("requested_downloads")

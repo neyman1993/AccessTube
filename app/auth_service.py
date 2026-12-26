@@ -13,6 +13,7 @@ from typing import Any
 import requests
 
 from app.config import ConfigManager
+from app.error_logger import error_logger
 from app.innertube_client import (
     COOKIES_TXT_FILE,
     InnerTubeAuthClient,
@@ -629,7 +630,8 @@ class AuthAndSubscriptionsService:
         if GOOGLE_TOKEN_FILE.is_file():
             try:
                 return self._get_oauth_credentials() is not None
-            except Exception:
+            except Exception as exc:
+                error_logger.log_auth_issue("OAuth credential check failed", exc=exc)
                 return False
         return False
 
@@ -658,10 +660,14 @@ class AuthAndSubscriptionsService:
             try:
                 creds = self._get_oauth_credentials()
                 self._oauth_state = "verified" if creds is not None else "expired"
-            except requests.RequestException:
+                if self._oauth_state == "expired":
+                    error_logger.log_auth_issue("OAuth credentials missing or invalid", "state=expired")
+            except requests.RequestException as exc:
                 self._oauth_state = "saved"
-            except Exception:
+                error_logger.log_auth_issue("OAuth verify network error (kept saved)", exc=exc)
+            except Exception as exc:
                 self._oauth_state = "expired"
+                error_logger.log_auth_issue("OAuth verify failed (marked expired)", exc=exc)
             return self._oauth_state
         return "disconnected"
 
@@ -680,8 +686,8 @@ class AuthAndSubscriptionsService:
             items = resp.get("items") or []
             if items:
                 return str(items[0]["snippet"].get("title") or "Google Account")
-        except Exception:
-            pass
+        except Exception as exc:
+            error_logger.log_auth_issue("OAuth account label fetch failed", exc=exc)
         return "Google Account"
 
     def sign_in_via_browser(self, browser_exe: str | None = None) -> str:

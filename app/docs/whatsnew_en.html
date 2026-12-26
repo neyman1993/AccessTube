@@ -13,6 +13,23 @@
   <h1>What's New (Full Changelog) — AccessTube</h1>
   <p>Developer: <strong>Neyman Agayev</strong> (<a href="mailto:neyman.agayev@gmail.com">neyman.agayev@gmail.com</a>)</p>
 
+  <h2>Version 2.3.4 — AccessTube</h2>
+  <ul>
+    <li><strong>Improved Google / YouTube Session Stability &amp; False-Logout Protection:</strong>
+      <ul>
+        <li>Added two-way synchronization of rotating auth cookies (<code>SIDCC</code>, <code>__Secure-1PSIDCC</code>, <code>__Secure-3PSIDCC</code>, etc.) between <code>yt-dlp</code> (<code>data/cookies.txt</code>) and <code>InnerTubeAuthClient</code> (<code>data/innertube_session.json</code>) using atomic file writes so components never send diverging stale tokens.</li>
+        <li>Restricted HTTP cookie merging strictly to legitimate auth cookies (<code>AUTH_COOKIE_NAMES</code>), filtering out expired, third-party, and guest/preference cookies (<code>VISITOR_INFO1_LIVE</code>, <code>PREF</code>, <code>SOCS</code>), while clearing the shared HTTP cookie jar between calls.</li>
+        <li><code>verify_session()</code> and YouTube Music empty-library checks now cross-check <code>www.youtube.com</code> before marking a session expired, avoiding false sign-outs on <code>WEB_REMIX</code> quirks or transient errors.</li>
+      </ul>
+    </li>
+    <li><strong>Privacy-Safe Auth &amp; Session Diagnostic Logging (<code>data/error.log</code>):</strong>
+      <ul>
+        <li>When technical error logging is enabled (<strong>Settings → General</strong>), session verification issues, HTTP <code>401</code>/<code>403</code> statuses, <code>logged_in=0</code> responses, cookie sync events, and swallowed auth exceptions are recorded under the <code>[AUTH]</code> tag.</li>
+        <li>Strict scrubbing strips emails, usernames, passwords, <code>Authorization</code> / <code>SAPISIDHASH</code> headers, and raw cookie/token values before anything is written to disk.</li>
+      </ul>
+    </li>
+  </ul>
+
   <h2>Version 2.3.3 — AccessTube</h2>
   <ul>
     <li><strong>Simultaneous Windows x64 &amp; 32-bit Windows x86 Releases and Architecture-Aware Updates:</strong>

@@ -1,4 +1,13 @@
 [lang:ru]
+### Что нового в версии 2.3.4 (**AccessTube**):
+- **Повышена стабильность авторизации Google / YouTube (синхронизация ротации cookies и защита от ложного выхода)**:
+  - Реализована двусторонняя синхронизация вращающихся cookies (`SIDCC`, `__Secure-1PSIDCC`, `__Secure-3PSIDCC` и др.) между `yt-dlp` (`data/cookies.txt`) и `InnerTubeAuthClient` (`data/innertube_session.json`) с атомарной записью файлов, чтобы разные части программы не отправляли серверу расходящиеся токены
+  - Внутреннее обновление cookies ограничено только легитимными авторизационными именами (`AUTH_COOKIE_NAMES`); отсекаются просроченные, сторонние и служебные/гостевые cookies (`VISITOR_INFO1_LIVE`, `PREF`, `SOCS`), а для HTTP-сессии очищается cookie-jar между запросами
+  - Усилена проверка входа `verify_session()` и проверка пустой медиатеки YouTube Music: перед признанием сессии истёкшей выполняется перекрёстная проверка через `www.youtube.com`, чтобы временные или специфические сбои `music.youtube.com` (`WEB_REMIX`) не приводили к ложному сбросу аккаунта
+- **Безопасное техническое логирование проблем входа (`data/error.log`)**:
+  - При включённом техническом логе (**Настройки → Общие**) сбои проверки сессии, HTTP `401`/`403`, ответы `logged_in=0`, ошибки обновления токенов и исключения авторизации записываются в `error.log` с тегом `[AUTH]`
+  - Строгая очистка логов гарантирует, что логины, email-адреса, пароли, заголовки `Authorization` / `SAPISIDHASH` и значения cookies никогда не попадают в журнал
+
 ### Что нового в версии 2.3.3 (**AccessTube**):
 - **Официальные 64-битные (`x64`) и 32-битные (`x86`) сборки Windows и раздельное автообновление**:
   - Наряду с 64-битной версией (`AccessTube-windows-x64.zip`) теперь в каждом релизе одновременно выпускается и 32-битная версия для 32-разрядных систем Windows (`AccessTube_x86.zip`) со всеми 32-битными компонентами (`libmpv`, `FFmpeg`, `FFprobe`, `QuickJS`, `vulkan-1.dll`, `wxPython 4.3.2`)
@@ -94,6 +103,15 @@
 - **Умные загрузки и опции истории**: автоматический пропуск уже скачанных видео (`download_archive`), а также выключенные по умолчанию опции вшивания обложки/тегов и синхронизации истории просмотров с YouTube
 
 [lang:tr]
+### Sürüm 2.3.4 yenilikleri (**AccessTube**):
+- **Google / YouTube Oturum Kararlılığı İyileştirildi (Çerez Rotasyonu Senkronizasyonu ve Yanlış Çıkış Koruması)**:
+  - `yt-dlp` (`data/cookies.txt`) ile `InnerTubeAuthClient` (`data/innertube_session.json`) arasında yenilenen oturum çerezleri (`SIDCC`, `__Secure-1PSIDCC`, `__Secure-3PSIDCC` vb.) atomik dosya yazımıyla çift yönlü eşitlenir; böylece bileşenlerin sunucuya çelişkili eski belirteçler göndererek oturumu düşürmesi önlenir
+  - Çerez güncellemesi yalnızca meşru oturum çerezleriyle (`AUTH_COOKIE_NAMES`) sınırlandırıldı; süresi dolmuş, üçüncü taraf ve ziyaretçi/tercih çerezleri (`VISITOR_INFO1_LIVE`, `PREF`, `SOCS`) yoksayılır ve HTTP oturumu istekler arasında temizlenir
+  - `verify_session()` ve YouTube Music kitaplık boş-yanıt denetimi güçlendirildi: `music.youtube.com` (`WEB_REMIX`) tarafındaki geçici veya eksik yanıtlarda oturumu hemen süresi dolmuş saymak yerine `www.youtube.com` üzerinden çapraz doğrulama yapılır
+- **Gizlilik Korumalı Oturum Günlüğü (`data/error.log`)**:
+  - Teknik hata günlüğü (**Ayarlar → Genel**) açıkken oturum doğrulama hataları, HTTP `401`/`403` durumları, `logged_in=0` yanıtları ve oturum istisnaları `error.log` dosyasına `[AUTH]` etiketiyle kaydedilir
+  - Sıkı temizleme filtresi sayesinde e-posta adresleri, kullanıcı adları, parolalar, `Authorization` / `SAPISIDHASH` başlıkları ve ham çerez değerleri hiçbir zaman günlüğe yazılmaz
+
 ### Sürüm 2.3.3 yenilikleri (**AccessTube**):
 - **Eşzamanlı 64-bit (`x64`) ve 32-bit (`x86`) Windows Sürümleri ve Mimarisine Göre Otomatik Güncelleme**:
   - Her sürümde artık 64-bit paketin (`AccessTube-windows-x64.zip`) yanında tüm 32-bit bileşenleri (`libmpv`, `FFmpeg`, `FFprobe`, `QuickJS`, `vulkan-1.dll`, `wxPython 4.3.2`) içeren 32-bit sürüm (`AccessTube_x86.zip`) de aynı anda yayımlanır
@@ -189,6 +207,15 @@
 - **İndirme Arşivi, Kapak/Etiket ve Geçmiş Eşitleme**: indirilenleri atlama ve varsayılan kapalı etiket/kapak gömme ile YouTube izleme geçmişi eşitleme seçenekleri
 
 [lang:en]
+### What's new in v2.3.4 (**AccessTube**):
+- **Improved Google / YouTube Session Stability (Cookie Rotation Sync & False-Logout Prevention)**:
+  - Added two-way synchronization of rotating auth cookies (`SIDCC`, `__Secure-1PSIDCC`, `__Secure-3PSIDCC`, etc.) between `yt-dlp` (`data/cookies.txt`) and `InnerTubeAuthClient` (`data/innertube_session.json`) using atomic file writes so neither side replays stale/conflicting session tokens
+  - Restricted response cookie merging strictly to legitimate auth cookies (`AUTH_COOKIE_NAMES`), ignoring expired, third-party, and guest/preference cookies (`VISITOR_INFO1_LIVE`, `PREF`, `SOCS`), and isolated the shared HTTP session cookie jar between requests
+  - Hardened `verify_session()` and YTM library empty-section checks to cross-check `www.youtube.com` before marking a session as `"expired"`, preventing false sign-outs on transient or `WEB_REMIX`-specific quirks
+- **Sanitized Auth & Session Diagnostic Logging (`data/error.log`)**:
+  - When technical error logging is enabled (**Settings → General**), auth/session failures, HTTP `401`/`403`, `logged_in=0` responses, cookie sync events, and swallowed verification exceptions are now logged cleanly with the `[AUTH]` tag
+  - Strict diagnostic scrubbing strips emails, passwords, `Authorization` / `SAPISIDHASH` headers, and raw cookie/token values so credentials are never written to disk
+
 ### What's new in v2.3.3 (**AccessTube**):
 - **Simultaneous Windows 64-bit (`x64`) & 32-bit (`x86`) Builds and Architecture-Aware Updates**:
   - Every release now publishes both the 64-bit package (`AccessTube-windows-x64.zip`) and a dedicated 32-bit Windows build (`AccessTube_x86.zip`) bundled with matching 32-bit engines (`libmpv`, `FFmpeg`, `FFprobe`, `QuickJS`, `vulkan-1.dll`, `wxPython 4.3.2`)
@@ -284,6 +311,15 @@
 - **Download Archive Skip & Opt-In Tags / History Sync**: skips already-downloaded videos, plus off-by-default metadata/cover embedding and YouTube Watch History sync
 
 [lang:az]
+### 2.3.4 versiyasındakı yeniliklər (**AccessTube**):
+- **Google / YouTube Oturum Stabilliyi Artırıldı (Cookie Rotasiya Sinxronizasiyası və Yanlış Çıxışdan Qorunma)**:
+  - `yt-dlp` (`data/cookies.txt`) və `InnerTubeAuthClient` (`data/innertube_session.json`) arasında yenilənən oturum cookie-ləri (`SIDCC`, `__Secure-1PSIDCC`, `__Secure-3PSIDCC` və s.) atomik fayl yazımı ilə iki istiqamətli sinxronlaşdırılır; beləliklə komponentlərin serverə fərqli köhnə tokenlər göndərib sessiyanı ləğv etdirməsinin qarşısı alınır
+  - Cavabdan cookie yenilənməsi yalnız etibarlı autentifikasiya adları (`AUTH_COOKIE_NAMES`) ilə məhdudlaşdırıldı; vaxtı bitmiş, kənar və qonaq/tərcih cookie-ləri (`VISITOR_INFO1_LIVE`, `PREF`, `SOCS`) nəzərə alınmır və HTTP sessiyasının cookie yaddaşı sorğular arasında təmizlənir
+  - `verify_session()` və YouTube Music kitabxana yoxlaması gücləndirildi: `music.youtube.com` (`WEB_REMIX`) xətası və ya natamam cavabı zamanı dərhal vaxtı bitmiş saymaq əvəzinə `www.youtube.com` üzərindən çarpaz yoxlama aparılır
+- **Məxfiliyi Qorunan Oturum Diaqnostikası (`data/error.log`)**:
+  - Texniki xəta jurnalı (**Tənzimləmələr → Ümumi**) aktiv olduqda sessiya yoxlama xətaları, HTTP `401`/`403`, `logged_in=0` cavabları və autentifikasiya istisnaları `[AUTH]` teqi ilə `error.log` faylına yazılır
+  - Ciddi təmizləmə filtri sayəsində e-poçtlar, parollar, giriş adları, `Authorization` / `SAPISIDHASH` başlıqları və cookie dəyərləri heç vaxt jurnala düşmür
+
 ### 2.3.3 versiyasındakı yeniliklər (**AccessTube**):
 - **Eyni Anda 64-bit (`x64`) və 32-bit (`x86`) Windows Qurğuları və Arxitekturaya Uyğun Yeniləmə**:
   - Hər buraxılışda 64-bit paketlə (`AccessTube-windows-x64.zip`) yanaşı bütün 32-bit mühərriklərlə (`libmpv`, `FFmpeg`, `FFprobe`, `QuickJS`, `vulkan-1.dll`, `wxPython 4.3.2`) təchiz olunmuş 32-bit versiya (`AccessTube_x86.zip`) da yayımlanır

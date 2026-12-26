@@ -13,6 +13,23 @@
   <h1>Yeniliklər (Bütün versiyalar) — AccessTube</h1>
   <p>Hazırlayan: <strong>Neyman Agayev</strong> (<a href="mailto:neyman.agayev@gmail.com">neyman.agayev@gmail.com</a>)</p>
 
+  <h2>Versiya 2.3.4 — AccessTube</h2>
+  <ul>
+    <li><strong>Google / YouTube Oturum Stabilliyi Artırıldı və Yanlış Çıxışdan Qorunma Əlavə Edildi:</strong>
+      <ul>
+        <li><code>yt-dlp</code> (<code>data/cookies.txt</code>) və <code>InnerTubeAuthClient</code> (<code>data/innertube_session.json</code>) arasında yenilənən oturum cookie-ləri (<code>SIDCC</code>, <code>__Secure-1PSIDCC</code>, <code>__Secure-3PSIDCC</code> və s.) atomik fayl yazımı ilə iki istiqamətli sinxronlaşdırılır ki, köhnəlmiş tokenlərə görə sessiya ləğv edilməsin.</li>
+        <li>Cavabdan cookie birləşdirilməsi yalnız etibarlı autentifikasiya adları (<code>AUTH_COOKIE_NAMES</code>) ilə məhdudlaşdırıldı; vaxtı bitmiş, kənar və qonaq/tərcih cookie-ləri (<code>VISITOR_INFO1_LIVE</code>, <code>PREF</code>, <code>SOCS</code>) atılır və HTTP sessiyasının yaddaşı sorğular arasında təmizlənir.</li>
+        <li><code>verify_session()</code> və YouTube Music kitabxana yoxlaması, <code>music.youtube.com</code> (<code>WEB_REMIX</code>) xətası zamanı sessiyanı dərhal vaxtı bitmiş saymazdan əvvəl <code>www.youtube.com</code> üzərindən çarpaz yoxlama aparır.</li>
+      </ul>
+    </li>
+    <li><strong>Məxfiliyi Qorunan Oturum Diaqnostikası (<code>data/error.log</code>):</strong>
+      <ul>
+        <li>Texniki xəta jurnalı (<strong>Tənzimləmələr → Ümumi</strong>) aktiv olduqda sessiya yoxlama xətaları, HTTP <code>401</code>/<code>403</code>, <code>logged_in=0</code> cavabları və oturum istisnaları <code>[AUTH]</code> teqi ilə yazılır.</li>
+        <li>Sərt təmizləmə filtri e-poçtları, parolları, giriş adlarını, <code>Authorization</code> / <code>SAPISIDHASH</code> başlıqlarını və cookie dəyərlərini jurnala buraxmır.</li>
+      </ul>
+    </li>
+  </ul>
+
   <h2>Versiya 2.3.3 — AccessTube</h2>
   <ul>
     <li><strong>Eyni Anda Windows x64 və 32-bit Windows x86 Buraxılışları və Memarlığa Uyğun Yeniləmə:</strong>

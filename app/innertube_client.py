@@ -18,6 +18,7 @@ from typing import Any
 import aiohttp
 import requests
 
+from app.error_logger import error_logger
 from app.paths import DATA_DIR
 from app.youtube_service import VideoItem
 
@@ -184,8 +185,49 @@ def write_netscape_cookies(cookies: list[dict[str, Any]], out_path: Path) -> Non
         if not name:
             continue
         lines.append(f"{domain}\t{include_sub}\t{path}\t{secure}\t{expiry}\t{name}\t{value}")
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    _atomic_write_text(out_path, "\n".join(lines) + "\n")
+
+
+AUTH_COOKIE_NAMES: frozenset[str] = frozenset(
+    {
+        "SID",
+        "HSID",
+        "SSID",
+        "APISID",
+        "SAPISID",
+        "SIDCC",
+        "__Secure-1PSID",
+        "__Secure-3PSID",
+        "__Secure-1PAPISID",
+        "__Secure-3PAPISID",
+        "__Secure-1PSIDCC",
+        "__Secure-3PSIDCC",
+        "__Secure-1PSIDTS",
+        "__Secure-3PSIDTS",
+        "LOGIN_INFO",
+        "LSID",
+        "OSID",
+        "__Secure-OSID",
+        "__Host-GAPS",
+        "__Host-1PLSID",
+        "__Host-3PLSID",
+        "ACCOUNT_CHOOSER",
+    }
+)
+
+
+def _atomic_write_text(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    try:
+        tmp.write_text(text, encoding="utf-8")
+        os.replace(str(tmp), str(path))
+    finally:
+        if tmp.exists():
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
 
 
 def _extract_yt_cookies_header(cookies: list[dict[str, Any]]) -> tuple[str, str]:
@@ -507,6 +549,7 @@ class InnerTubeAuthClient:
         self._api_key = ""
         self._client_version = "2.20251101.00.00"
         self._visitor_data = ""
+        self._synced_cookies_mtime_ns = 0
 
     @classmethod
     def from_cookies_list(cls, cookies: list[dict[str, Any]], label: str = "") -> "InnerTubeAuthClient":
@@ -522,6 +565,7 @@ class InnerTubeAuthClient:
                     mtime_ns = INNERTUBE_SESSION_FILE.stat().st_mtime_ns
                     cached = cls._SESSION_CACHE.get(cache_key)
                     if cached and cached[0] == mtime_ns and cached[1].is_valid():
+                        cached[1].sync_from_cookies_txt()
                         return cached[1]
                     data = json.loads(INNERTUBE_SESSION_FILE.read_text(encoding="utf-8"))
                     if data.get("cookie_header") and data.get("sapisid"):
@@ -532,18 +576,102 @@ class InnerTubeAuthClient:
                             session_state="saved",
                         )
                         cls._SESSION_CACHE[cache_key] = (mtime_ns, client)
+                        client.sync_from_cookies_txt()
                         return client
-                except Exception:
-                    pass
+                except Exception as exc:
+                    error_logger.log_auth_issue("Failed to load innertube_session.json", exc=exc)
             if COOKIES_TXT_FILE.is_file():
                 try:
                     cookies = load_cookies_txt_as_list(COOKIES_TXT_FILE)
                     client = cls.from_cookies_list(cookies)
                     if client.is_valid():
+                        try:
+                            client._synced_cookies_mtime_ns = COOKIES_TXT_FILE.stat().st_mtime_ns
+                        except OSError:
+                            pass
                         return client
+                except Exception as exc:
+                    error_logger.log_auth_issue("Failed to load cookies.txt fallback", exc=exc)
+            return None
+
+    @classmethod
+    def sync_active_from_cookies_txt(cls, path: Path | None = None) -> list[str]:
+        """Pull rotated cookies saved by yt-dlp into the active InnerTube session."""
+        with _SESSION_LOCK:
+            target = path or COOKIES_TXT_FILE
+            if not target.is_file():
+                return []
+            client: InnerTubeAuthClient | None = None
+            if INNERTUBE_SESSION_FILE.is_file():
+                try:
+                    cache_key = str(INNERTUBE_SESSION_FILE.resolve())
+                    cached = cls._SESSION_CACHE.get(cache_key)
+                    if cached and cached[1].is_valid():
+                        client = cached[1]
                 except Exception:
                     pass
-            return None
+            if client is None:
+                client = cls.load_saved()
+            if client is None:
+                return []
+            return client.sync_from_cookies_txt(target)
+
+    def sync_from_cookies_txt(self, path: Path | None = None) -> list[str]:
+        """Merge rotated auth cookies written into cookies.txt (e.g. by yt-dlp) back into this session."""
+        target = path or COOKIES_TXT_FILE
+        with _SESSION_LOCK:
+            if not target.is_file():
+                return []
+            try:
+                mtime_ns = target.stat().st_mtime_ns
+            except OSError:
+                return []
+            if mtime_ns and mtime_ns == self._synced_cookies_mtime_ns:
+                return []
+            try:
+                cookies = load_cookies_txt_as_list(target)
+            except Exception as exc:
+                error_logger.log_auth_issue("Failed reading cookies.txt during sync", exc=exc)
+                return []
+            now_ts = int(time.time())
+            preferred: dict[str, tuple[str, str]] = {}
+            for c in cookies:
+                dom = str(c.get("domain") or "").lower()
+                if "youtube.com" not in dom and "google.com" not in dom:
+                    continue
+                name = str(c.get("name") or "").strip()
+                val = str(c.get("value") or "").strip()
+                if not name or name not in AUTH_COOKIE_NAMES or not val or val.lower() == "deleted":
+                    continue
+                try:
+                    exp = int(float(c.get("expires") or 0))
+                except Exception:
+                    exp = 0
+                if exp > 0 and exp < now_ts:
+                    continue
+                prev = preferred.get(name)
+                if prev is None or ("youtube.com" in dom and "youtube.com" not in prev[0]):
+                    preferred[name] = (dom, val)
+
+            by_name = _parse_cookie_header(self.cookie_header)
+            changed: list[str] = []
+            for name, (_dom, val) in preferred.items():
+                if by_name.get(name) != val:
+                    by_name[name] = val
+                    changed.append(name)
+
+            self._synced_cookies_mtime_ns = mtime_ns
+            if not changed:
+                return []
+
+            self.cookie_header = _serialize_cookie_header(by_name)
+            new_sapisid = by_name.get("SAPISID") or by_name.get("__Secure-3PAPISID") or by_name.get("__Secure-1PAPISID")
+            if new_sapisid:
+                self.sapisid = new_sapisid
+            if INNERTUBE_SESSION_FILE.is_file():
+                self.save_session()
+            error_logger.log_auth_issue("Synced rotated cookies from cookies.txt", f"names={changed}")
+            return changed
 
     def is_valid(self) -> bool:
         return bool(self.cookie_header and self.sapisid)
@@ -552,19 +680,16 @@ class InnerTubeAuthClient:
         with _SESSION_LOCK:
             if label:
                 self.account_label = label
-            INNERTUBE_SESSION_FILE.parent.mkdir(parents=True, exist_ok=True)
-            INNERTUBE_SESSION_FILE.write_text(
-                json.dumps(
-                    {
-                        "account_label": self.account_label,
-                        "sapisid": self.sapisid,
-                        "cookie_header": self.cookie_header,
-                    },
-                    ensure_ascii=False,
-                    indent=2,
-                ),
-                encoding="utf-8",
+            payload = json.dumps(
+                {
+                    "account_label": self.account_label,
+                    "sapisid": self.sapisid,
+                    "cookie_header": self.cookie_header,
+                },
+                ensure_ascii=False,
+                indent=2,
             )
+            _atomic_write_text(INNERTUBE_SESSION_FILE, payload)
             try:
                 cache_key = str(INNERTUBE_SESSION_FILE.resolve())
                 mtime_ns = INNERTUBE_SESSION_FILE.stat().st_mtime_ns
@@ -573,6 +698,10 @@ class InnerTubeAuthClient:
                 pass
             if cookies_list:
                 write_netscape_cookies(cookies_list, COOKIES_TXT_FILE)
+                try:
+                    self._synced_cookies_mtime_ns = COOKIES_TXT_FILE.stat().st_mtime_ns
+                except OSError:
+                    pass
 
     @staticmethod
     def clear_session() -> None:
@@ -666,13 +795,21 @@ class InnerTubeAuthClient:
 
         changed: list[str] = []
         updated_meta: dict[str, tuple[str, int, bool, str]] = {}
+        now_ts = int(time.time())
         with _SESSION_LOCK:
             by_name = _parse_cookie_header(self.cookie_header)
             for name, val, dom, exp, sec in incoming:
-                if not name or not val or val.lower() == "deleted":
+                if not name or name not in AUTH_COOKIE_NAMES or not val or val.lower() == "deleted":
                     continue
-                dom_low = dom.lower()
-                if dom_low and ("youtube.com" not in dom_low and "google.com" not in dom_low):
+                if exp > 0 and exp < now_ts:
+                    continue
+                dom_low = dom.lstrip(".").lower()
+                if dom_low and not (
+                    dom_low == "youtube.com"
+                    or dom_low.endswith(".youtube.com")
+                    or dom_low == "google.com"
+                    or dom_low.endswith(".google.com")
+                ):
                     continue
                 if by_name.get(name) != val:
                     by_name[name] = val
@@ -705,19 +842,30 @@ class InnerTubeAuthClient:
                                 if cexp > 0:
                                     existing_list[idx]["expires"] = cexp
                         else:
+                            if cname.startswith("__Host-"):
+                                netscape_dom = cdom or "www.youtube.com"
+                            elif cdom:
+                                netscape_dom = cdom if cdom.startswith(".") else f".{cdom.lstrip('.')}"
+                            else:
+                                netscape_dom = ".youtube.com"
                             existing_list.append(
                                 {
-                                    "domain": cdom if cdom.startswith(".") else f".{cdom.lstrip('.')}",
+                                    "domain": netscape_dom,
                                     "path": "/",
-                                    "secure": bool(csec or cname.startswith("__Secure-")),
+                                    "secure": bool(csec or cname.startswith("__Secure-") or cname.startswith("__Host-")),
                                     "expires": exp_use,
                                     "name": cname,
                                     "value": cval,
                                 }
                             )
                     write_netscape_cookies(existing_list, COOKIES_TXT_FILE)
-                except Exception:
-                    pass
+                    try:
+                        self._synced_cookies_mtime_ns = COOKIES_TXT_FILE.stat().st_mtime_ns
+                    except OSError:
+                        pass
+                except Exception as exc:
+                    error_logger.log_auth_issue("Failed updating cookies.txt with rotated cookies", f"names={changed}", exc=exc)
+            error_logger.log_auth_issue("Updated rotating cookies", f"source=http, names={changed}")
 
         return changed
 
@@ -774,21 +922,72 @@ class InnerTubeAuthClient:
             json=payload,
             timeout=20,
         )
-        self.update_cookies_from_response(resp)
-        if getattr(resp, "status_code", 200) in (401, 403):
+        status = int(getattr(resp, "status_code", 200) or 200)
+        if status < 400:
+            self.update_cookies_from_response(resp)
+        if status in (401, 403):
             self.session_state = "expired"
+            error_logger.log_auth_issue("InnerTube request unauthorized", f"endpoint={endpoint}, status={status}")
             raise SessionExpiredError("Google/YouTube session expired.")
         resp.raise_for_status()
         data = resp.json()
         li = _response_logged_in_state(data)
         if li is False:
             self.session_state = "expired"
+            error_logger.log_auth_issue("InnerTube response marked guest", f"endpoint={endpoint}, logged_in=False")
         elif li is True and self.session_state == "saved":
             self.session_state = "verified"
         return data
 
+    def _verify_web_account_menu(self) -> tuple[str, bool | None]:
+        """Cross-check https://www.youtube.com/youtubei/v1/account/account_menu before declaring expiration."""
+        origin = "https://www.youtube.com"
+        payload = {
+            "context": {
+                "client": {
+                    "clientName": "WEB",
+                    "clientVersion": self._client_version,
+                    "hl": "en",
+                    "gl": "US",
+                }
+            },
+            "deviceTheme": "DEVICE_THEME_SUPPORTED",
+        }
+        headers = {
+            "Content-Type": "application/json",
+            **self.get_auth_headers(origin),
+        }
+        url = "https://www.youtube.com/youtubei/v1/account/account_menu"
+        if self._api_key:
+            url = f"{url}?key={self._api_key}"
+        try:
+            resp = requests.post(url, headers=headers, json=payload, timeout=10)
+            status = int(getattr(resp, "status_code", 200) or 200)
+            if status < 400:
+                self.update_cookies_from_response(resp)
+            if status >= 500:
+                return "error", None
+            if status in (401, 403):
+                return ("expired" if self._api_key else "error"), None
+            if status >= 400:
+                return "error", None
+            data = resp.json()
+        except Exception as exc:
+            error_logger.log_auth_issue("WEB verify fallback request failed", exc=exc)
+            return "error", None
+
+        li = _response_logged_in_state(data)
+        name = _find_first_text(data, "accountName")
+        handle = _find_first_text(data, "channelHandle")
+        has_acct_header = any("activeAccountHeaderRenderer" in d for d in _iter_dicts(data))
+        if li is True or name or handle or has_acct_header:
+            return "verified", li
+        if li is False:
+            return "expired", False
+        return "ambiguous", None
+
     def verify_session(self) -> str:
-        """Perform one lightweight WEB_REMIX account check to distinguish 'verified', 'expired', or 'saved'."""
+        """Perform lightweight account checks to distinguish 'verified', 'expired', or 'saved'."""
         if not self.is_valid():
             self.session_state = "disconnected"
             return self.session_state
@@ -807,6 +1006,7 @@ class InnerTubeAuthClient:
             "Content-Type": "application/json",
             **self.get_auth_headers(origin),
         }
+        status = 200
         try:
             resp = requests.post(
                 "https://music.youtube.com/youtubei/v1/account/account_menu",
@@ -814,22 +1014,47 @@ class InnerTubeAuthClient:
                 json=payload,
                 timeout=10,
             )
-            self.update_cookies_from_response(resp)
-            if getattr(resp, "status_code", 200) in (401, 403):
+            status = int(getattr(resp, "status_code", 200) or 200)
+            if status < 400:
+                self.update_cookies_from_response(resp)
+            if status in (401, 403):
+                web_state, web_li = self._verify_web_account_menu()
+                if web_state == "verified":
+                    self.session_state = "verified"
+                    error_logger.log_auth_issue(
+                        "WEB fallback confirmed session after WEB_REMIX HTTP error",
+                        f"ytm_status={status}",
+                    )
+                    return self.session_state
+                if web_state == "error":
+                    if self.session_state not in ("verified", "expired"):
+                        self.session_state = "saved"
+                    error_logger.log_auth_issue(
+                        "Session verify inconclusive after WEB_REMIX HTTP error",
+                        f"ytm_status={status}, web_li={web_li}",
+                    )
+                    return self.session_state
                 self.session_state = "expired"
+                error_logger.log_auth_issue(
+                    "Session verified as expired",
+                    f"ytm_status={status}, web_state={web_state}",
+                )
                 return self.session_state
-            if getattr(resp, "status_code", 200) >= 500:
+            if status >= 500:
+                error_logger.log_auth_issue("WEB_REMIX verify server error", f"status={status}")
                 return self.session_state if self.session_state != "expired" else "saved"
             resp.raise_for_status()
             data = resp.json()
-        except requests.RequestException:
+        except requests.RequestException as exc:
             # Keep 'saved' when offline/timeout — do not claim expiration on transient network loss.
             if self.session_state not in ("verified", "expired"):
                 self.session_state = "saved"
+            error_logger.log_auth_issue("Session verify transient network failure", f"state={self.session_state}", exc=exc)
             return self.session_state
-        except Exception:
+        except Exception as exc:
             if self.session_state not in ("verified", "expired"):
                 self.session_state = "saved"
+            error_logger.log_auth_issue("Session verify unexpected error", f"state={self.session_state}", exc=exc)
             return self.session_state
 
         li = _response_logged_in_state(data)
@@ -842,12 +1067,34 @@ class InnerTubeAuthClient:
                 self.account_label = new_label
                 try:
                     self.save_session()
-                except Exception:
-                    pass
+                except Exception as exc:
+                    error_logger.log_auth_issue("Failed persisting updated account label", exc=exc)
             self.session_state = "verified"
             return self.session_state
 
+        # WEB_REMIX did not confirm login; cross-check WEB before marking session expired.
+        web_state, web_li = self._verify_web_account_menu()
+        if web_state == "verified":
+            self.session_state = "verified"
+            error_logger.log_auth_issue(
+                "WEB fallback confirmed session after non-auth WEB_REMIX response",
+                f"ytm_logged_in={li}",
+            )
+            return self.session_state
+        if li is None and web_state in ("error", "ambiguous"):
+            if self.session_state not in ("verified", "expired"):
+                self.session_state = "saved"
+            error_logger.log_auth_issue(
+                "Session verify inconclusive (kept saved)",
+                f"ytm_logged_in={li}, web_state={web_state}, web_li={web_li}",
+            )
+            return self.session_state
+
         self.session_state = "expired"
+        error_logger.log_auth_issue(
+            "Session verified as expired",
+            f"ytm_logged_in={li}, web_state={web_state}, web_li={web_li}",
+        )
         return self.session_state
 
     def fetch_account_name(self) -> str:
@@ -862,7 +1109,8 @@ class InnerTubeAuthClient:
                 self.session_state = "verified"
                 return name or handle
             return ""
-        except Exception:
+        except Exception as exc:
+            error_logger.log_auth_issue("fetch_account_name failed", exc=exc)
             return ""
 
     def fetch_subscribed_channels(self) -> list[dict[str, str]]:
@@ -901,8 +1149,8 @@ class InnerTubeAuthClient:
                 pages += 1
                 next_data = self._post("browse", {"continuation": tok})
                 queue.extend(_collect_from_browse(next_data))
-        except Exception:
-            pass
+        except Exception as exc:
+            error_logger.log_auth_issue("fetch_subscribed_channels(FEchannels) failed", exc=exc)
 
         # 2. Also inspect guide endpoint (catches any channels missed by FEchannels)
         try:
@@ -927,8 +1175,8 @@ class InnerTubeAuthClient:
                             "url": f"https://www.youtube.com/channel/{cid}",
                         },
                     )
-        except Exception:
-            pass
+        except Exception as exc:
+            error_logger.log_auth_issue("fetch_subscribed_channels(guide) failed", exc=exc)
 
         return list(channels.values())
 
@@ -950,6 +1198,7 @@ class InnerTubeAuthClient:
             and _response_logged_in_state(data) is False
         ):
             self.session_state = "expired"
+            error_logger.log_auth_issue("Personal browse feed marked guest", f"browse_id={browse_id}, logged_in=False")
             raise SessionExpiredError("Google/YouTube session expired.")
         queue: list[str] = []
         while True:
@@ -1053,8 +1302,8 @@ class InnerTubeAuthClient:
                             url=f"https://www.youtube.com/playlist?list={pid}",
                             item_type="playlist",
                         )
-        except Exception:
-            pass
+        except Exception as exc:
+            error_logger.log_auth_issue("fetch_playlists failed", exc=exc)
 
         return list(playlists.values())
 

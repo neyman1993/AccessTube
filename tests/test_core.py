@@ -4496,6 +4496,175 @@ def test_v233_dual_arch_updater_and_spec_paths(monkeypatch) -> None:
         assert token in wf_txt
 
 
+def test_v234_cookie_rotation_sync_verify_and_sanitized_auth_logging(tmp_path: Path, monkeypatch) -> None:
+    import http.cookiejar
+    import json
+    import logging
+    import os
+    import requests
+    import yt_dlp
+
+    import app.error_logger as elog_mod
+    import app.innertube_client as it_mod
+    from app.innertube_client import InnerTubeAuthClient, load_cookies_txt_as_list, write_netscape_cookies
+    from app.youtube_service import YouTubeService
+
+    InnerTubeAuthClient._SESSION_CACHE.clear()
+    sess_file = tmp_path / "innertube_session.json"
+    ck_file = tmp_path / "cookies.txt"
+    monkeypatch.setattr(it_mod, "INNERTUBE_SESSION_FILE", sess_file)
+    monkeypatch.setattr(it_mod, "COOKIES_TXT_FILE", ck_file)
+
+    seed = [
+        {"domain": ".youtube.com", "path": "/", "secure": True, "expires": 2000000000, "name": "SAPISID", "value": "sap0"},
+        {"domain": ".youtube.com", "path": "/", "secure": True, "expires": 2000000000, "name": "SID", "value": "sid0"},
+        {"domain": ".youtube.com", "path": "/", "secure": True, "expires": 2000000000, "name": "__Secure-3PSID", "value": "3ps0"},
+        {"domain": ".youtube.com", "path": "/", "secure": True, "expires": 2000000000, "name": "SIDCC", "value": "sidcc_v1"},
+        {"domain": ".youtube.com", "path": "/", "secure": True, "expires": 2000000000, "name": "__Secure-1PSIDCC", "value": "1p_v1"},
+        {"domain": ".youtube.com", "path": "/", "secure": True, "expires": 2000000000, "name": "__Secure-3PSIDCC", "value": "3p_v1"},
+    ]
+    it = InnerTubeAuthClient.from_cookies_list(seed, label="Masked User")
+    it.save_session(label="Masked User", cookies_list=seed)
+
+    # 1. Non-auth / expired / third-party cookies must be ignored; AUTH_COOKIE_NAMES accepted
+    jar = http.cookiejar.CookieJar()
+    for nm, val, dom, exp in (
+        ("VISITOR_INFO1_LIVE", "vis_new", ".youtube.com", 2000000000),
+        ("PREF", "pref_new", ".youtube.com", 2000000000),
+        ("SOCS", "socs_new", ".youtube.com", 2000000000),
+        ("SIDCC", "sidcc_expired", ".youtube.com", 100),
+        ("SIDCC", "sidcc_evil", ".evil.invalid", 2000000000),
+        ("__Secure-1PSIDTS", "ts_v2", ".youtube.com", 2000000000),
+    ):
+        jar.set_cookie(
+            http.cookiejar.Cookie(
+                version=0, name=nm, value=val, port=None, port_specified=False,
+                domain=dom, domain_specified=True, domain_initial_dot=dom.startswith("."),
+                path="/", path_specified=True, secure=True, expires=exp,
+                discard=False, comment=None, comment_url=None, rest={},
+            )
+        )
+    changed = it.update_cookies_from_response(type("_R", (), {"cookies": jar, "status_code": 200})())
+    assert changed == ["__Secure-1PSIDTS"]
+    assert "VISITOR_INFO1_LIVE=" not in it.cookie_header
+    assert "PREF=" not in it.cookie_header
+    assert "SOCS=" not in it.cookie_header
+    assert "SIDCC=sidcc_v1" in it.cookie_header
+
+    # 2. Simulate yt-dlp updating cookies.txt on close() and _open_ydl syncing it back into InnerTubeAuthClient
+    cfg = ConfigManager(tmp_path / "cfg.json")
+    cfg.set("account", "use_cookies", True)
+    yt = YouTubeService(cfg)
+
+    class _FakeYdl:
+        def __init__(self, opts):
+            self.opts = opts
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            updated = list(load_cookies_txt_as_list(ck_file))
+            for entry in updated:
+                if entry["name"] == "SIDCC":
+                    entry["value"] = "sidcc_from_ytdlp"
+                elif entry["name"] == "__Secure-3PSIDCC":
+                    entry["value"] = "3p_from_ytdlp"
+            write_netscape_cookies(updated, ck_file)
+            st = ck_file.stat()
+            os.utime(ck_file, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000_000))
+            return False
+
+    monkeypatch.setattr(yt_dlp, "YoutubeDL", _FakeYdl)
+    with yt._open_ydl({"cookiefile": str(ck_file)}):
+        pass
+
+    reloaded = InnerTubeAuthClient.load_saved()
+    assert reloaded is not None
+    assert "SIDCC=sidcc_from_ytdlp" in reloaded.cookie_header
+    assert "__Secure-3PSIDCC=3p_from_ytdlp" in reloaded.cookie_header
+    on_disk = json.loads(sess_file.read_text(encoding="utf-8"))
+    assert "SIDCC=sidcc_from_ytdlp" in on_disk["cookie_header"]
+
+    # 3. verify_session cross-checks WEB before marking expired on WEB_REMIX quirk/401
+    class _PostResp:
+        def __init__(self, status_code: int, payload: dict):
+            self.status_code = status_code
+            self._payload = payload
+            self.cookies = {}
+            self.headers = {}
+
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self):
+            return self._payload
+
+    def _ytm_401_web_ok(url: str, **_kw):
+        if "music.youtube.com" in url:
+            return _PostResp(401, {})
+        return _PostResp(
+            200,
+            {
+                "responseContext": {"serviceTrackingParams": [{"service": "GFEEDBACK", "params": [{"key": "logged_in", "value": "1"}]}]},
+                "actions": [{"openPopupAction": {"popup": {"multiPageMenuRenderer": {"header": {"activeAccountHeaderRenderer": {"accountName": {"simpleText": "Signed In"}}}}}}}],
+            },
+        )
+
+    monkeypatch.setattr(requests, "post", _ytm_401_web_ok)
+    assert reloaded.verify_session() == "verified"
+
+    def _ytm_ambig_web_503(url: str, **_kw):
+        if "music.youtube.com" in url:
+            return _PostResp(200, {"contents": {}})
+        return _PostResp(503, {})
+
+    reloaded.session_state = "saved"
+    monkeypatch.setattr(requests, "post", _ytm_ambig_web_503)
+    assert reloaded.verify_session() == "saved"
+
+    # 4. fetch_ytm_browse_paged avoids false SessionExpiredError if logged_in is None & verify_session confirms verified
+    monkeypatch.setattr(yt, "_post_ytm", lambda *a, **kw: {"contents": {}})
+    monkeypatch.setattr(reloaded, "verify_session", lambda: "verified")
+    items, more = yt.fetch_ytm_browse_paged("FEmusic_library_landing", start=1, limit=25, auth_client=reloaded)
+    assert items == [] and more is False
+
+    # 5. Auth error logger writes sanitized diagnostics and NEVER writes secrets/emails/cookies
+    log_file = tmp_path / "error.log"
+    old_enabled = elog_mod.error_logger.enabled
+    old_handler = elog_mod.error_logger._handler
+    old_log_path = elog_mod.ERROR_LOG_FILE
+    try:
+        if old_handler is not None:
+            elog_mod.error_logger._logger.removeHandler(old_handler)
+        elog_mod.error_logger._handler = None
+        monkeypatch.setattr(elog_mod, "ERROR_LOG_FILE", log_file)
+        elog_mod.error_logger.enabled = True
+
+        elog_mod.error_logger.log_auth_issue(
+            "Verify failed for user@example.com",
+            detail="Authorization: SAPISIDHASH 999_secret_hash; Cookie: SAPISID=sap_secret; SIDCC=sidcc_secret; password=top_secret_pw",
+            exc=RuntimeError("Cookie header leaked SID=sid_secret"),
+        )
+        for h in list(elog_mod.error_logger._logger.handlers):
+            h.flush()
+        log_txt = log_file.read_text(encoding="utf-8")
+        assert "[AUTH]" in log_txt
+        for secret in ("user@example.com", "999_secret_hash", "sap_secret", "sidcc_secret", "top_secret_pw", "sid_secret"):
+            assert secret not in log_txt
+    finally:
+        for h in list(elog_mod.error_logger._logger.handlers):
+            if isinstance(h, logging.Handler):
+                h.close()
+                elog_mod.error_logger._logger.removeHandler(h)
+        elog_mod.error_logger._handler = old_handler
+        if old_handler is not None:
+            elog_mod.error_logger._logger.addHandler(old_handler)
+        elog_mod.error_logger.enabled = old_enabled
+        elog_mod.ERROR_LOG_FILE = old_log_path
+
+
+
 
 
 
