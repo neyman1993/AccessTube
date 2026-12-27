@@ -4831,13 +4831,8 @@ class MainFrame(wx.Frame):
                 pass
         self.Close(True)
 
-    def _on_close(self, event: wx.CloseEvent) -> None:
-        if not self._force_quit and self.config.get("minimize_to_tray", default=False):
-            event.Veto()
-            self._minimize_to_tray()
-            return
+    def _cleanup_before_destroy(self) -> None:
         if getattr(self, "_closing_cleaned_up", False):
-            event.Skip()
             return
         self._closing_cleaned_up = True
         try:
@@ -4845,12 +4840,15 @@ class MainFrame(wx.Frame):
             self._startup_prompt_running = False
         except Exception:
             pass
-        self._save_current_resume_pos()
-        self._unregister_tray_restore_hotkey()
-        self._unregister_custom_global_hotkeys()
-        self._unregister_media_hotkeys(force=True)
-        self.sleep_timer.Stop()
-        self.ui_timer.Stop()
+        try:
+            self._save_current_resume_pos()
+            self._unregister_tray_restore_hotkey()
+            self._unregister_custom_global_hotkeys()
+            self._unregister_media_hotkeys(force=True)
+            self.sleep_timer.Stop()
+            self.ui_timer.Stop()
+        except Exception:
+            pass
         if getattr(self, "_tray_icon", None):
             try:
                 self._tray_icon.Destroy()
@@ -4875,7 +4873,21 @@ class MainFrame(wx.Frame):
                 self.tts_dub.shutdown()
             except Exception:
                 pass
-        self.player.shutdown()
+        try:
+            self.player.shutdown()
+        except Exception:
+            pass
+
+    def Destroy(self) -> bool:
+        self._cleanup_before_destroy()
+        return super().Destroy()
+
+    def _on_close(self, event: wx.CloseEvent) -> None:
+        if not self._force_quit and self.config.get("minimize_to_tray", default=False):
+            event.Veto()
+            self._minimize_to_tray()
+            return
+        self._cleanup_before_destroy()
         event.Skip()
         if self._force_quit:
             app = wx.GetApp()
