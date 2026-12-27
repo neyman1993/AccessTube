@@ -375,6 +375,15 @@ class MpvPlayer:
             self._active = False
             try:
                 if self._mpv is not None:
+                    quit_fn = getattr(self._mpv, "quit", None)
+                    if callable(quit_fn):
+                        try:
+                            quit_fn()
+                            eth = getattr(self._mpv, "_event_thread", None)
+                            if eth is not None and eth is not threading.current_thread():
+                                eth.join(timeout=1.5)
+                        except Exception:
+                            pass
                     self._mpv.terminate()
             except Exception:
                 pass
