@@ -4664,6 +4664,162 @@ def test_v234_cookie_rotation_sync_verify_and_sanitized_auth_logging(tmp_path: P
         elog_mod.ERROR_LOG_FILE = old_log_path
 
 
+def test_v235_unified_page_limit_across_channels_and_lists(tmp_path: Path, monkeypatch) -> None:
+    import wx
+    from types import SimpleNamespace
+    from app.auth_service import SubscribedChannel
+    from app.config import ConfigManager
+    from app.ui.details_dialogs import BatchSelectDownloadDialog, DownloadManager
+    from app.ui.main_frame import MainFrame
+    from app.youtube_service import VideoItem, YouTubeService, slice_paged_items
+
+    cfg = ConfigManager(tmp_path / "cfg.json")
+    yt = YouTubeService(cfg)
+
+    # 1. Channel videos InnerTube unlimited (limit=0) must NOT cap at 120 (4 * 30); loads all 5 pages = 150
+    def _make_ch_page(page_idx: int, has_next: bool) -> dict:
+        base = (page_idx - 1) * 30
+        out = {
+            "contents": [
+                {
+                    "videoRenderer": {
+                        "videoId": f"vid{base + i:04d}",
+                        "title": {"runs": [{"text": f"Video {base + i}"}]},
+                        "lengthText": {"simpleText": "1:00"},
+                    }
+                }
+                for i in range(30)
+            ]
+        }
+        if has_next:
+            out["continuation"] = [
+                {"continuationItemRenderer": {"continuationEndpoint": {"continuationCommand": {"token": f"tok_{page_idx + 1}"}}}}
+            ]
+        return out
+
+    class _FakeResp:
+        def __init__(self, payload: dict):
+            self._payload = payload
+
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self):
+            return self._payload
+
+    def _fake_browse_post(url: str, json=None, timeout=None):
+        tok = (json or {}).get("continuation")
+        if not tok:
+            return _FakeResp(_make_ch_page(1, True))
+        idx = int(str(tok).split("_")[1])
+        return _FakeResp(_make_ch_page(idx, idx < 5))
+
+    monkeypatch.setattr(yt._http, "post", _fake_browse_post)
+    monkeypatch.setattr(yt, "_resolve_channel_id", lambda *_a, **_kw: "UC1234567890123456789012")
+    ch_items_all, ch_more_all = yt.fetch_channel_videos_sorted_paged(
+        "UC1234567890123456789012", sort_mode="popular", start=1, limit=0
+    )
+    assert len(ch_items_all) == 150 and ch_more_all is False
+
+    # Explicit search_limit (25 and 50) strictly returns 25 and 50
+    ch_25, more_25 = yt.fetch_channel_videos_sorted_paged(
+        "UC1234567890123456789012", sort_mode="popular", start=1, limit=25
+    )
+    ch_50, more_50 = yt.fetch_channel_videos_sorted_paged(
+        "UC1234567890123456789012", sort_mode="popular", start=1, limit=50
+    )
+    assert len(ch_25) == 25 and more_25 is True
+    assert len(ch_50) == 50 and more_50 is True
+
+    # 2. Shorts feed respects limit > 24 (no hardcoded 24 ceiling)
+    def _fake_shorts_http_post(url: str, json=None, headers=None, timeout=None):
+        if "reel_watch_sequence" in url:
+            tok = (json or {}).get("continuation")
+            idx = 1 if tok == "sh_1" else int(str(tok).split("_")[1])
+            entries = [{"command": {"reelWatchEndpoint": {"videoId": f"sh_{(idx - 1) * 20 + i:03d}"}}} for i in range(20)]
+            return _FakeResp({"entries": entries, "sequenceContinuation": f"sh_{idx + 1}" if idx < 3 else ""})
+        return _FakeResp({})
+
+    class _FakeShortsGet:
+        def __init__(self, url: str):
+            self.ok = True
+            self._url = url
+            self.text = '<script>var ytInitialData = {"sequenceContinuation":"sh_1"};</script>'
+
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self):
+            return {"title": "Short Clip", "author_name": "Author"}
+
+    monkeypatch.setattr(yt._http, "get", lambda url, **_kw: _FakeShortsGet(url))
+    monkeypatch.setattr(yt._http, "post", _fake_shorts_http_post)
+    sh_35, sh_more = yt.fetch_shorts_feed_paged(start=1, limit=35)
+    assert len(sh_35) == 35 and sh_more is True
+
+    # 3. slice_paged_items & MainFrame._fetch_source_page paginate subscriptions, playlists, notifications, favorites
+    sample = [VideoItem(video_id=f"i{i}", title=f"Item {i}", url=f"https://youtube.com/watch?v=i{i}") for i in range(60)]
+    p1, m1 = slice_paged_items(sample, start=1, limit=25)
+    p2, m2 = slice_paged_items(sample, start=26, limit=25)
+    p3, m3 = slice_paged_items(sample, start=51, limit=25)
+    pall, mall = slice_paged_items(sample, start=1, limit=0)
+    assert len(p1) == 25 and m1 is True and len(p2) == 25 and m2 is True and len(p3) == 10 and m3 is False
+    assert len(pall) == 60 and mall is False
+
+    app = wx.App(False)
+    try:
+        cfg.set("search_limit", 25)
+        frame = MainFrame(cfg)
+        try:
+            subs = [
+                SubscribedChannel(channel_id=f"UC{i:022d}", title=f"Ch {i}", url=f"https://www.youtube.com/channel/UC{i:022d}")
+                for i in range(40)
+            ]
+            monkeypatch.setattr(frame.auth, "get_subscriptions", lambda: subs)
+            s1, sm1 = frame._fetch_source_page({"kind": "subscriptions"}, start=1, limit=25)
+            s2, sm2 = frame._fetch_source_page({"kind": "subscriptions"}, start=26, limit=25)
+            assert len(s1) == 25 and sm1 is True and len(s2) == 15 and sm2 is False
+
+            pls = [
+                VideoItem(video_id=f"PL{i}", title=f"Playlist {i}", url=f"https://www.youtube.com/playlist?list=PL{i}", item_type="playlist")
+                for i in range(30)
+            ]
+            monkeypatch.setattr(frame.auth, "fetch_google_playlists", lambda: pls)
+            pl1, plm1 = frame._fetch_source_page({"kind": "my_playlists"}, start=1, limit=25)
+            pl2, plm2 = frame._fetch_source_page({"kind": "my_playlists"}, start=26, limit=25)
+            assert len(pl1) == 25 and plm1 is True and len(pl2) == 5 and plm2 is False
+
+            notifs = [VideoItem(video_id=f"n{i}", title=f"Notif {i}", url=f"https://youtube.com/watch?v=n{i}") for i in range(35)]
+            monkeypatch.setattr(frame.auth, "fetch_notifications", lambda limit=0: notifs if limit == 0 else notifs[:limit])
+            n1, nm1 = frame._fetch_source_page({"kind": "notifications"}, start=1, limit=25)
+            n2, nm2 = frame._fetch_source_page({"kind": "notifications"}, start=26, limit=25)
+            assert len(n1) == 25 and nm1 is True and len(n2) == 10 and nm2 is False
+
+            # 4. BatchSelectDownloadDialog passes configured search_limit instead of hardcoded 100/200
+            seen_limits: list[int] = []
+            monkeypatch.setattr(
+                frame.yt,
+                "fetch_url_items",
+                lambda url, limit=50: (seen_limits.append(limit), [])[1],
+            )
+            dlg = BatchSelectDownloadDialog(
+                frame,
+                frame.yt,
+                frame.download_manager,
+                title="Channel",
+                fetch_url="https://www.youtube.com/@chan/videos",
+                items=None,
+            )
+            dlg._fetch_worker()
+            assert seen_limits and all(val == 25 for val in seen_limits)
+            dlg.Destroy()
+        finally:
+            frame.Destroy()
+    finally:
+        app.Destroy()
+
+
+
 
 
 

@@ -1187,7 +1187,8 @@ class InnerTubeAuthClient:
         limit: int = 50,
     ) -> tuple[list[VideoItem], bool]:
         start_idx = max(1, start)
-        target_total = (start_idx - 1 + limit + 1) if limit > 0 else 1000
+        target_total = (start_idx - 1 + limit + 1) if limit > 0 else 10000
+        max_pages = max(25, (target_total // 20) + 5) if limit > 0 else 200
         items: list[VideoItem] = []
         seen_ids: set[str] = set()
         seen_tokens: set[str] = set()
@@ -1202,7 +1203,7 @@ class InnerTubeAuthClient:
             raise SessionExpiredError("Google/YouTube session expired.")
         queue: list[str] = []
         while True:
-            page_items = _extract_videos_from_browse(data, limit=target_total - len(items))
+            page_items = _extract_videos_from_browse(data, limit=max(200, target_total - len(items)))
             for it in page_items:
                 if it.video_id not in seen_ids:
                     seen_ids.add(it.video_id)
@@ -1217,7 +1218,7 @@ class InnerTubeAuthClient:
                         queue.append(tok)
             while queue and queue[0] in seen_tokens:
                 queue.pop(0)
-            if not queue or len(seen_tokens) >= 15:
+            if not queue or len(seen_tokens) >= max_pages:
                 break
             tok = queue.pop(0)
             seen_tokens.add(tok)
@@ -1272,7 +1273,7 @@ class InnerTubeAuthClient:
                 queue = _extract_playlists_from_payload(data, playlists)
                 seen_tokens: set[str] = set()
                 pages = 0
-                while queue and pages < 10:
+                while queue and pages < 50:
                     tok = queue.pop(0)
                     if tok in seen_tokens:
                         continue
@@ -1537,7 +1538,7 @@ class InnerTubeAuthClient:
                     },
                 )
             )
-            if len(items) >= limit:
+            if limit > 0 and len(items) >= limit:
                 break
         return items
 

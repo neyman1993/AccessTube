@@ -82,6 +82,15 @@ class VideoDetails:
     chapters: list[dict[str, Any]] = field(default_factory=list)
 
 
+def slice_paged_items(items: list[VideoItem], start: int, limit: int) -> tuple[list[VideoItem], bool]:
+    """Slice an in-memory item list using 1-based start and configured page limit (0 = unlimited)."""
+    start_idx = max(1, int(start or 1))
+    window = list(items[start_idx - 1 :])
+    if limit > 0:
+        return window[:limit], len(window) > limit
+    return window, False
+
+
 def format_numbered_prefix(mode: str, index: int, total: int = 0) -> str:
     """Format optional filename index prefix when downloading playlists."""
     if mode in ("", "none") or index <= 0:
@@ -972,7 +981,7 @@ class YouTubeService:
         }
         sp = ytm_params.get(mode, ytm_params["songs"])
         state_kind = f"ytm:{mode}"
-        target_count = page_size if page_size > 0 else 100
+        target_count = page_size if page_size > 0 else 500
         key = (query, state_kind, start)
         items: list[VideoItem] = []
         next_tok: str | None = None
@@ -1058,7 +1067,8 @@ class YouTubeService:
         gl: str | None = None,
         browse_params: str | None = None,
     ) -> tuple[list[VideoItem], bool]:
-        target_count = page_size if page_size > 0 else 200
+        finite_ytm = str(browse_id or "").startswith(("VL", "FEmusic_liked", "FEmusic_library", "MPREb", "OLAK", "UC"))
+        target_count = page_size if page_size > 0 else (5000 if finite_ytm else 500)
         key = (f"{browse_id}:{browse_params or ''}:{gl or 'AUTO'}", "ytm_browse", start)
         items: list[VideoItem] = []
         next_tok: str | None = None
@@ -1262,7 +1272,7 @@ class YouTubeService:
         per_country: list[list[VideoItem]] = [[] for _ in countries]
         with ThreadPoolExecutor(max_workers=min(4, len(countries))) as ex:
             futs = {
-                idx: ex.submit(self._fetch_ytm_browse_single, browse_id, 1, 0, auth_client, gl)
+                idx: ex.submit(self._fetch_ytm_browse_single, browse_id, 1, page_size, auth_client, gl)
                 for idx, gl in enumerate(countries)
             }
             for idx, fut in futs.items():
@@ -1527,7 +1537,7 @@ class YouTubeService:
         search_filters: dict[str, str] | None = None,
     ) -> tuple[list[VideoItem], bool]:
         sp = self.build_yt_search_sp(search_type, search_filters)
-        target_count = page_size if page_size > 0 else 200
+        target_count = page_size if page_size > 0 else 500
         key = (query, f"{search_type}:{sp}", start)
 
         items: list[VideoItem] = []
@@ -1645,8 +1655,8 @@ class YouTubeService:
             items, has_more = self.fetch_url_items_paged(
                 f"https://www.youtube.com/results?search_query={quote_plus(q)}+podcast&sp=EgIQAw%3D%3D",
                 start=start,
-                limit=page_size if page_size > 0 else 200,
-                unlimited_cap=200,
+                limit=page_size if page_size > 0 else 500,
+                unlimited_cap=500,
             )
             for it in items:
                 it.item_type = "playlist"
@@ -1666,8 +1676,8 @@ class YouTubeService:
             items, has_more = self.fetch_url_items_paged(
                 f"https://www.youtube.com/results?search_query={quote_plus(q)}&sp=EgIQCQ%3D%3D",
                 start=start,
-                limit=page_size if page_size > 0 else 200,
-                unlimited_cap=200,
+                limit=page_size if page_size > 0 else 500,
+                unlimited_cap=500,
             )
             for it in items:
                 it.item_type = "video"
@@ -1679,8 +1689,8 @@ class YouTubeService:
             items, has_more = self.fetch_url_items_paged(
                 f"https://www.youtube.com/results?search_query={quote_plus(q)}&sp=EgIQAg%3D%3D",
                 start=start,
-                limit=page_size if page_size > 0 else 200,
-                unlimited_cap=200,
+                limit=page_size if page_size > 0 else 500,
+                unlimited_cap=500,
             )
             for it in items:
                 it.item_type = "channel"
@@ -1694,8 +1704,8 @@ class YouTubeService:
             items, has_more = self.fetch_url_items_paged(
                 f"https://www.youtube.com/results?search_query={quote_plus(q)}&sp=EgIQAw%3D%3D",
                 start=start,
-                limit=page_size if page_size > 0 else 200,
-                unlimited_cap=200,
+                limit=page_size if page_size > 0 else 500,
+                unlimited_cap=500,
             )
             for it in items:
                 it.item_type = "playlist"
@@ -1705,8 +1715,8 @@ class YouTubeService:
             items, has_more = self.fetch_url_items_paged(
                 f"https://www.youtube.com/results?search_query={quote_plus(q)}&sp=EgJAAQ%3D%3D",
                 start=start,
-                limit=page_size if page_size > 0 else 200,
-                unlimited_cap=200,
+                limit=page_size if page_size > 0 else 500,
+                unlimited_cap=500,
             )
             for it in items:
                 it.item_type = "video"
@@ -1966,7 +1976,7 @@ class YouTubeService:
         if not cid:
             return [], False
         page_size = self._resolve_page_limit(limit)
-        target_count = page_size if page_size > 0 else 100
+        target_count = page_size if page_size > 0 else 5000
         key = (cid, f"ch_search:{q}", start)
         items: list[VideoItem] = []
         next_tok: str | None = None
@@ -1980,7 +1990,9 @@ class YouTubeService:
         first_call = (start == 1 and not items)
         ctx = {"client": {"clientName": "WEB", "clientVersion": "2.20250101.00.00", "hl": "en", "gl": "US"}}
 
-        while len(items) < target_count and (first_call or next_tok):
+        pages = 0
+        while len(items) < target_count and (first_call or next_tok) and pages < 200:
+            pages += 1
             if first_call:
                 first_call = False
                 payload: dict[str, Any] = {
@@ -1994,7 +2006,7 @@ class YouTubeService:
             resp = self._http.post("https://www.youtube.com/youtubei/v1/browse", json=payload, timeout=15)
             resp.raise_for_status()
             data = resp.json()
-            batch = _extract_videos_from_browse(data, limit=target_count * 2)
+            batch = _extract_videos_from_browse(data, limit=max(200, target_count * 2) if page_size > 0 else 500)
             added = 0
             for it in batch:
                 if it.video_id and it.video_id not in seen_ids:
@@ -2040,7 +2052,7 @@ class YouTubeService:
                 return self.fetch_channel_videos_paged(channel_url_or_id, start=start, limit=limit)
             return [], False
         page_size = self._resolve_page_limit(limit)
-        target_count = page_size if page_size > 0 else 100
+        target_count = page_size if page_size > 0 else 10000
         key = (cid, f"ch_videos_{mode}", start)
         items: list[VideoItem] = []
         next_tok: str | None = None
@@ -2066,7 +2078,9 @@ class YouTubeService:
             nonlocal first_call, next_tok
             collected: list[VideoItem] = list(items)
             local_seen = set(seen_ids)
-            while len(collected) < target_count and (first_call or next_tok):
+            pages = 0
+            while len(collected) < target_count and (first_call or next_tok) and pages < 350:
+                pages += 1
                 if first_call:
                     first_call = False
                     data = _post_browse({"browseId": cid, "params": "EgZ2aWRlb3PyBgQKAjoA"}, use_auth=use_auth)
@@ -2097,7 +2111,7 @@ class YouTubeService:
                 else:
                     data = _post_browse({"continuation": str(next_tok)}, use_auth=use_auth)
 
-                batch = _extract_videos_from_browse(data, limit=target_count * 2)
+                batch = _extract_videos_from_browse(data, limit=max(200, page_size * 2) if page_size > 0 else 500)
                 added = 0
                 for it in batch:
                     if it.video_id and it.video_id not in local_seen:
@@ -2158,7 +2172,7 @@ class YouTubeService:
         if not cid:
             return [], False
         page_size = self._resolve_page_limit(limit)
-        target_count = page_size if page_size > 0 else 60
+        target_count = page_size if page_size > 0 else 2000
         key = (cid, "ch_posts", start)
         items: list[VideoItem] = []
         next_tok: str | None = None
@@ -2368,9 +2382,7 @@ class YouTubeService:
         from concurrent.futures import ThreadPoolExecutor
 
         page_size = self._resolve_page_limit(limit)
-        target_count = page_size if page_size > 0 else 24
-        # Keep each page crisp (Shorts batches load ~8-16 items fast)
-        target_count = min(target_count, 24) if page_size > 0 else 24
+        target_count = page_size if page_size > 0 else 200
         key = ("FEshorts", "shorts_feed", start)
         items: list[VideoItem] = []
         next_tok: str | None = None
@@ -2479,9 +2491,10 @@ class YouTubeService:
             leftover = items[target_count:]
             self._search_state[("FEshorts", "shorts_feed", start + len(out))] = (leftover, next_tok)
             return out, True
-        if next_tok:
+        if page_size > 0 and next_tok:
             self._search_state[("FEshorts", "shorts_feed", start + len(items))] = ([], next_tok)
-        return items, bool(next_tok)
+            return items, True
+        return items, False
 
     def fetch_related_videos_paged(
         self,
@@ -2497,7 +2510,7 @@ class YouTubeService:
         if not vid:
             return [], False
         page_size = self._resolve_page_limit(limit)
-        target_count = page_size if page_size > 0 else 50
+        target_count = page_size if page_size > 0 else 200
         key = (vid, "related", start)
         items: list[VideoItem] = []
         next_tok: str | None = None
@@ -2582,7 +2595,7 @@ class YouTubeService:
         from app.innertube_client import _extract_videos_from_browse
 
         page_size = self._resolve_page_limit(limit)
-        target_count = page_size if page_size > 0 else 50
+        target_count = page_size if page_size > 0 else 500
         key = ("live", "live_feed", start)
         items: list[VideoItem] = []
         if start > 1 and key in self._search_state:

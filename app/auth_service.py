@@ -21,7 +21,7 @@ from app.innertube_client import (
     interactive_browser_login,
 )
 from app.paths import APP_DIR, DATA_DIR, ensure_portable_dirs
-from app.youtube_service import VideoItem
+from app.youtube_service import VideoItem, slice_paged_items
 
 CLIENT_SECRET_FILE = DATA_DIR / "client_secret.json"
 APP_CLIENT_SECRET_FILE = APP_DIR / "client_secret.json"
@@ -885,6 +885,10 @@ class AuthAndSubscriptionsService:
                 )
             )
         return out
+
+    def fetch_google_playlists_paged(self, start: int = 1, limit: int = 50) -> tuple[list[VideoItem], bool]:
+        all_items = self.fetch_google_playlists()
+        return slice_paged_items(all_items, start=start, limit=limit)
 
     def fetch_google_liked_videos(self, max_results: int = 30) -> list[VideoItem]:
         it = self._get_innertube()

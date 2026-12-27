@@ -1,4 +1,10 @@
 [lang:ru]
+### Что нового в версии 2.3.5 (**AccessTube**):
+- **Единое ограничение «Количество элементов на страницу» для всех списков и каналов**:
+  - Устранено ограничение ровно в `120` видео при входе в **Видео канала** и **Поиск внутри канала** (когда в настройках выбрано **Неограниченно (все)**, а также расширены лимиты для постов сообщества, общих списков, поиска, трансляций и разделов YouTube Music)
+  - В ленте **Shorts** убрано жёсткое обрезание в `24` ролика — теперь она также загружает ровно столько элементов, сколько указано в **Настройки → Общие → Количество элементов на страницу** (`25 / 50 / 100 / 200 / 300 / 500` или **Неограниченно**)
+  - Единый лимит страницы и кнопка **«Загрузить ещё»** теперь применяются и к **Подписанным каналам**, **Моим плейлистам**, **Избранному**, **Уведомлениям**, **Новым видео подписок**, **Истории**, а также к диалогу пакетного выбора по **`Ctrl+Space`**
+
 ### Что нового в версии 2.3.4 (**AccessTube**):
 - **Повышена стабильность авторизации Google / YouTube (синхронизация ротации cookies и защита от ложного выхода)**:
   - Реализована двусторонняя синхронизация вращающихся cookies (`SIDCC`, `__Secure-1PSIDCC`, `__Secure-3PSIDCC` и др.) между `yt-dlp` (`data/cookies.txt`) и `InnerTubeAuthClient` (`data/innertube_session.json`) с атомарной записью файлов, чтобы разные части программы не отправляли серверу расходящиеся токены
@@ -103,6 +109,12 @@
 - **Умные загрузки и опции истории**: автоматический пропуск уже скачанных видео (`download_archive`), а также выключенные по умолчанию опции вшивания обложки/тегов и синхронизации истории просмотров с YouTube
 
 [lang:tr]
+### Sürüm 2.3.5 yenilikleri (**AccessTube**):
+- **Tüm Listeler, Kanal Sekmeleri ve Abonelikler İçin Tek Sayfa Limiti («Sayfa başına öğe sayısı»)**:
+  - **Kanal Videoları** ve **Kanal İçi Arama** açıldığında **Sınırsız (tümü)** seçiliyken `120` öğede takılma sorunu giderildi; ayrıca topluluk gönderileri, arama, canlı yayınlar, oynatma listeleri ve YouTube Music bölümleri için yapay sınırlar kaldırıldı / genişletildi
+  - **Shorts** akışındaki sabit `24` öğe sınırı kaldırıldı — artık **Ayarlar → Genel → Sayfa başına öğe sayısı** ayarına (`25 / 50 / 100 / 200 / 300 / 500` veya **Sınırsız**) bire bir uyuluyor
+  - **Abone Olunan Kanallar**, **Oynatma Listelerim**, **Favoriler**, **Bildirimler**, **Yeni Abonelik Yüklemeleri**, **Geçmiş** ve **`Ctrl+Space`** toplu seçim iletişim kutusu da seçilen sayfa sınırına ve **Daha fazla yükle** akışına uyarlandı
+
 ### Sürüm 2.3.4 yenilikleri (**AccessTube**):
 - **Google / YouTube Oturum Kararlılığı İyileştirildi (Çerez Rotasyonu Senkronizasyonu ve Yanlış Çıkış Koruması)**:
   - `yt-dlp` (`data/cookies.txt`) ile `InnerTubeAuthClient` (`data/innertube_session.json`) arasında yenilenen oturum çerezleri (`SIDCC`, `__Secure-1PSIDCC`, `__Secure-3PSIDCC` vb.) atomik dosya yazımıyla çift yönlü eşitlenir; böylece bileşenlerin sunucuya çelişkili eski belirteçler göndererek oturumu düşürmesi önlenir
@@ -207,6 +219,12 @@
 - **İndirme Arşivi, Kapak/Etiket ve Geçmiş Eşitleme**: indirilenleri atlama ve varsayılan kapalı etiket/kapak gömme ile YouTube izleme geçmişi eşitleme seçenekleri
 
 [lang:en]
+### What's new in v2.3.5 (**AccessTube**):
+- **Unified «Items per page» Setting Across All Lists, Channels & Feeds**:
+  - Fixed the `120`-item ceiling when opening **Channel Videos** and **Search Inside Channel** with **Unlimited (all)** selected in Settings, and lifted low unlimited caps across channel posts, search, playlists, live streams, related videos, and YouTube Music browse sections
+  - Removed the hardcoded `24`-item cap on the **Shorts** feed so it strictly respects **Settings → General → Items per page** (`25 / 50 / 100 / 200 / 300 / 500` or **Unlimited**)
+  - Unified page limits and **Load more** pagination across **Subscribed Channels**, **My Playlists**, **Favorites**, **Notifications**, **New Uploads**, **Watch History**, and the **`Ctrl+Space`** batch-selection dialog
+
 ### What's new in v2.3.4 (**AccessTube**):
 - **Improved Google / YouTube Session Stability (Cookie Rotation Sync & False-Logout Prevention)**:
   - Added two-way synchronization of rotating auth cookies (`SIDCC`, `__Secure-1PSIDCC`, `__Secure-3PSIDCC`, etc.) between `yt-dlp` (`data/cookies.txt`) and `InnerTubeAuthClient` (`data/innertube_session.json`) using atomic file writes so neither side replays stale/conflicting session tokens
@@ -311,6 +329,12 @@
 - **Download Archive Skip & Opt-In Tags / History Sync**: skips already-downloaded videos, plus off-by-default metadata/cover embedding and YouTube Watch History sync
 
 [lang:az]
+### 2.3.5 versiyasındakı yeniliklər (**AccessTube**):
+- **Bütün Siyahılar, Kanal Bölmələri və Abunəliklər Üçün Vahid Səhifə Limiti («Səhifə üzrə element sayı»)**:
+  - Tənzimləmələrdə **Limitsiz (hamısı)** seçildikdə **Kanal Videoları** və **Kanal Daxilində Axtarış** bölmələrinin `120` videoda dayanması aradan qaldırıldı; həmçinin icma paylaşımları, axtarış, canlı yayımlar, pleylistlər və YouTube Music bölmələri üçün aşağı limitlər qaldırıldı
+  - **Shorts** lentindəki sabit `24` element məhdudiyyəti silindi — indi **Tənzimləmələr → Ümumi → Səhifə üzrə element sayı** seçiminə (`25 / 50 / 100 / 200 / 300 / 500` və ya **Limitsiz**) tam əməl olunur
+  - **Abunə Olunmuş Kanallar**, **Pleylistlərim**, **Sevimlilər**, **Bildirişlər**, **Yeni Yükləmələr**, **Tarixçə** və **`Ctrl+Space`** toplu seçim pəncərəsi də seçilmiş səhifə limitinə və **Daha çox yüklə** funksiyasına uyğunlaşdırıldı
+
 ### 2.3.4 versiyasındakı yeniliklər (**AccessTube**):
 - **Google / YouTube Oturum Stabilliyi Artırıldı (Cookie Rotasiya Sinxronizasiyası və Yanlış Çıxışdan Qorunma)**:
   - `yt-dlp` (`data/cookies.txt`) və `InnerTubeAuthClient` (`data/innertube_session.json`) arasında yenilənən oturum cookie-ləri (`SIDCC`, `__Secure-1PSIDCC`, `__Secure-3PSIDCC` və s.) atomik fayl yazımı ilə iki istiqamətli sinxronlaşdırılır; beləliklə komponentlərin serverə fərqli köhnə tokenlər göndərib sessiyanı ləğv etdirməsinin qarşısı alınır

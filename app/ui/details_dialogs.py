@@ -1460,18 +1460,19 @@ class BatchSelectDownloadDialog(wx.Dialog):
 
     def _fetch_worker(self) -> None:
         try:
+            cfg_limit = self.yt._resolve_page_limit(None)
             if self.is_channel_playlists:
-                loaded = self.yt.fetch_channel_playlists(self.fetch_url or "", limit=100)
+                loaded = self.yt.fetch_channel_playlists(self.fetch_url or "", limit=cfg_limit)
             else:
                 loaded = []
                 last_err: Exception | None = None
                 try:
-                    loaded = self.yt.fetch_url_items(self.fetch_url or "", limit=200)
+                    loaded = self.yt.fetch_url_items(self.fetch_url or "", limit=cfg_limit)
                 except Exception as exc:
                     last_err = exc
                 if not loaded and self.auth and self.auth.is_google_signed_in():
                     try:
-                        loaded = self.auth.fetch_playlist_videos(self.fetch_url or "", limit=200)
+                        loaded = self.auth.fetch_playlist_videos(self.fetch_url or "", limit=cfg_limit)
                     except Exception as exc2:
                         if last_err is None:
                             last_err = exc2

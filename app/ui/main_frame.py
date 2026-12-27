@@ -74,7 +74,7 @@ from app.ui.tab_pane import (
     SearchListTab,
 )
 from app.version import APP_VERSION
-from app.youtube_service import VideoItem, YouTubeService, format_duration, format_numbered_prefix
+from app.youtube_service import VideoItem, YouTubeService, format_duration, format_numbered_prefix, slice_paged_items
 from app.ytdlp_updater import check_for_updates, install_update
 
 SEARCH_TYPE_CHOICES = [
@@ -1757,7 +1757,42 @@ class MainFrame(wx.Frame):
         if kind == "channel_playlists":
             return self.yt.fetch_channel_playlists_paged(str(src["target"]), start=start, limit=limit)
         if kind == "notifications":
-            return (self.auth.fetch_notifications(limit=limit or 50), False) if start == 1 else ([], False)
+            key = ("notifications", "notifications", start)
+            if start > 1 and key in self.yt._search_state:
+                buffered, _tok = self.yt._search_state.pop(key)
+                out, more = slice_paged_items(buffered, start=1, limit=limit)
+                if more:
+                    self.yt._search_state[("notifications", "notifications", start + len(out))] = (buffered[len(out):], None)
+                return out, more
+            if start > 1:
+                return [], False
+            all_notifs = self.auth.fetch_notifications(limit=0)
+            out, more = slice_paged_items(all_notifs, start=1, limit=limit)
+            if more:
+                self.yt._search_state[("notifications", "notifications", 1 + len(out))] = (all_notifs[len(out):], None)
+            return out, more
+        if kind == "subscriptions":
+            return slice_paged_items(self._build_subscribed_channel_items(), start=start, limit=limit)
+        if kind == "favorites":
+            tab_key = str(src.get("tab") or "yt")
+            return slice_paged_items(self.auth.get_favorites(tab=tab_key), start=start, limit=limit)
+        if kind == "new_uploads":
+            return slice_paged_items(list(getattr(self, "_new_uploads_all", [])), start=start, limit=limit)
+        if kind == "my_playlists":
+            key = ("my_playlists", "my_playlists", start)
+            if start > 1 and key in self.yt._search_state:
+                buffered, _tok = self.yt._search_state.pop(key)
+                out, more = slice_paged_items(buffered, start=1, limit=limit)
+                if more:
+                    self.yt._search_state[("my_playlists", "my_playlists", start + len(out))] = (buffered[len(out):], None)
+                return out, more
+            if start > 1:
+                return [], False
+            all_pls = self.auth.fetch_google_playlists()
+            out, more = slice_paged_items(all_pls, start=1, limit=limit)
+            if more:
+                self.yt._search_state[("my_playlists", "my_playlists", 1 + len(out))] = (all_pls[len(out):], None)
+            return out, more
         if kind == "playlist":
             url = str(src["url"])
             items: list[VideoItem] = []
@@ -1835,19 +1870,41 @@ class MainFrame(wx.Frame):
             return self.auth.fetch_subscriptions_feed_paged(start=start, limit=limit)
         if kind == "history":
             tab_key = str(src.get("tab") or "yt")
-            local_items = self.auth.get_watch_history(tab=tab_key) if start == 1 else []
             if tab_key != "yt":
-                return local_items, False
-            online_items: list[VideoItem] = []
+                return slice_paged_items(self.auth.get_watch_history(tab=tab_key), start=start, limit=limit)
+            if start > 1:
+                key = ("history_yt_buf", "history", start)
+                extra: list[VideoItem] = []
+                online_more = False
+                if key in self.yt._search_state:
+                    extra, _tok = self.yt._search_state.pop(key)
+                    online_more = bool(_tok)
+                if limit > 0 and len(extra) >= limit:
+                    out = extra[:limit]
+                    rest = extra[limit:]
+                    if rest or online_more:
+                        self.yt._search_state[("history_yt_buf", "history", start + len(out))] = (rest, "1" if online_more else None)
+                    return out, bool(rest or online_more)
+                online_items: list[VideoItem] = []
+                has_more = False
+                if online_more and self.auth.is_google_signed_in():
+                    online_start = max(1, int(getattr(self, "_yt_history_online_next", start)))
+                    need = (limit - len(extra)) if limit > 0 else 0
+                    online_items, has_more = self.auth.fetch_google_history_paged(start=online_start, limit=need)
+                    self._yt_history_online_next = online_start + len(online_items)
+                merged = list(extra) + online_items
+                return merged, bool(has_more)
+
+            local_items = self.auth.get_watch_history(tab=tab_key)
+            online_items = []
             has_more = False
             if self.auth.is_google_signed_in():
                 try:
-                    online_items, has_more = self.auth.fetch_google_history_paged(start=start, limit=limit)
+                    online_items, has_more = self.auth.fetch_google_history_paged(start=1, limit=limit)
+                    self._yt_history_online_next = 1 + len(online_items)
                 except Exception:
                     if not local_items:
                         raise
-            if start > 1:
-                return online_items, has_more
             merged: list[VideoItem] = list(local_items)
             seen = {(it.video_id or it.url) for it in merged if (it.video_id or it.url)}
             for it in online_items:
@@ -1857,6 +1914,12 @@ class MainFrame(wx.Frame):
                 if k:
                     seen.add(k)
                 merged.append(it)
+            if limit > 0 and (len(merged) > limit or has_more):
+                out = merged[:limit]
+                rest = merged[limit:]
+                if rest or has_more:
+                    self.yt._search_state[("history_yt_buf", "history", 1 + len(out))] = (rest, "1" if has_more else None)
+                return out, bool(rest or has_more)
             return merged, has_more
         return [], False
 
@@ -2025,14 +2088,9 @@ class MainFrame(wx.Frame):
             return
         self._render_subscribed_channels()
 
-    def _render_subscribed_channels(self) -> None:
-        if not self:
-            return
+    def _build_subscribed_channel_items(self) -> list[VideoItem]:
         channels = self.auth.get_subscriptions()
-        if not channels:
-            wx.MessageBox(_("msg.no_subs"), _("app.title"), wx.OK | wx.ICON_INFORMATION, self)
-            return
-        items = [
+        return [
             VideoItem(
                 video_id=ch.channel_id,
                 title=ch.title,
@@ -2045,7 +2103,23 @@ class MainFrame(wx.Frame):
             )
             for ch in channels
         ]
-        self._set_results(items, announce=True, paging_source={"kind": "subscriptions"}, tab=self.tab_yt)
+
+    def _render_subscribed_channels(self) -> None:
+        if not self:
+            return
+        items = self._build_subscribed_channel_items()
+        if not items:
+            wx.MessageBox(_("msg.no_subs"), _("app.title"), wx.OK | wx.ICON_INFORMATION, self)
+            return
+        page, has_more = slice_paged_items(items, start=1, limit=self._get_page_limit())
+        self._set_results(
+            page,
+            announce=True,
+            has_more=has_more,
+            paging_source={"kind": "subscriptions"},
+            next_start=len(page) + 1,
+            tab=self.tab_yt,
+        )
 
     def _show_google_playlists(self) -> None:
         self._switch_to_tab(self.tab_yt, focus_search=False)
@@ -2053,11 +2127,13 @@ class MainFrame(wx.Frame):
             self._announce_status(_("msg.signin_required_unavailable"), category="actions")
             return
         self.SetStatusText(_("main.status.loading_subs"))
+        limit = self._get_page_limit()
+        src = {"kind": "my_playlists"}
 
         def _worker() -> None:
             try:
-                items = self.auth.fetch_google_playlists()
-                wx.CallAfter(self._set_results, items, True, True, 0, False, {"kind": "my_playlists"}, None, self.tab_yt)
+                items, has_more = self._fetch_source_page(src, start=1, limit=limit)
+                wx.CallAfter(self._set_results, items, True, True, 0, has_more, src, len(items) + 1, self.tab_yt)
             except SessionExpiredError as exc:
                 wx.CallAfter(self._handle_session_expired, str(exc))
             except Exception as exc:
@@ -2250,7 +2326,15 @@ class MainFrame(wx.Frame):
         if not items:
             self._announce_status(_("msg.no_favorites"), category="search")
             return
-        self._set_results(items, announce=True, paging_source={"kind": "favorites", "tab": target_tab.tab_key}, tab=target_tab)
+        page, has_more = slice_paged_items(items, start=1, limit=self._get_page_limit())
+        self._set_results(
+            page,
+            announce=True,
+            has_more=has_more,
+            paging_source={"kind": "favorites", "tab": target_tab.tab_key},
+            next_start=len(page) + 1,
+            tab=target_tab,
+        )
 
     def _load_auth_paged_feed(self, kind: str) -> None:
         self._switch_to_tab(self.tab_yt, focus_search=False)
@@ -3397,10 +3481,18 @@ class MainFrame(wx.Frame):
     def _check_new_uploads(self, interactive: bool = True) -> None:
         if interactive and self._new_uploads_cache:
             self._switch_to_tab(self.tab_yt, focus_search=False)
-            items = list(self._new_uploads_cache)
+            self._new_uploads_all = list(self._new_uploads_cache)
             self._new_uploads_cache.clear()
-            self._set_results(items, announce=False, paging_source={"kind": "new_uploads"}, tab=self.tab_yt)
-            self._announce_status(_("notif.found", count=len(items)), category="search")
+            page, has_more = slice_paged_items(self._new_uploads_all, start=1, limit=self._get_page_limit())
+            self._set_results(
+                page,
+                announce=False,
+                has_more=has_more,
+                paging_source={"kind": "new_uploads"},
+                next_start=len(page) + 1,
+                tab=self.tab_yt,
+            )
+            self._announce_status(_("notif.found", count=len(self._new_uploads_all)), category="search")
             return
         if not self.auth.get_subscriptions() and not self.auth.is_google_signed_in():
             if interactive:
@@ -3436,9 +3528,18 @@ class MainFrame(wx.Frame):
             if new_items:
                 if interactive:
                     self._switch_to_tab(self.tab_yt, focus_search=False)
+                    self._new_uploads_all = list(new_items)
                     self._new_uploads_cache.clear()
-                    self._set_results(new_items, announce=False, paging_source={"kind": "new_uploads"}, tab=self.tab_yt)
-                    self._announce_status(_("notif.found", count=len(new_items)), category="search")
+                    page, has_more = slice_paged_items(self._new_uploads_all, start=1, limit=self._get_page_limit())
+                    self._set_results(
+                        page,
+                        announce=False,
+                        has_more=has_more,
+                        paging_source={"kind": "new_uploads"},
+                        next_start=len(page) + 1,
+                        tab=self.tab_yt,
+                    )
+                    self._announce_status(_("notif.found", count=len(self._new_uploads_all)), category="search")
                     return
                 self._new_uploads_cache = list(new_items)
                 msg = _("notif.startup_found", count=len(new_items))
@@ -3459,9 +3560,17 @@ class MainFrame(wx.Frame):
                     )
                     if ans == wx.YES:
                         self._switch_to_tab(self.tab_yt, focus_search=False)
-                        items = list(self._new_uploads_cache)
+                        self._new_uploads_all = list(self._new_uploads_cache)
                         self._new_uploads_cache.clear()
-                        self._set_results(items, announce=True, paging_source={"kind": "new_uploads"}, tab=self.tab_yt)
+                        page, has_more = slice_paged_items(self._new_uploads_all, start=1, limit=self._get_page_limit())
+                        self._set_results(
+                            page,
+                            announce=True,
+                            has_more=has_more,
+                            paging_source={"kind": "new_uploads"},
+                            next_start=len(page) + 1,
+                            tab=self.tab_yt,
+                        )
             elif interactive:
                 self._announce_status(_("notif.none"), category="search")
         finally:
