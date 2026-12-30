@@ -4819,6 +4819,321 @@ def test_v235_unified_page_limit_across_channels_and_lists(tmp_path: Path, monke
         app.Destroy()
 
 
+def test_v236_silent_session_refresh_domain_isolation_and_no_log_flood(tmp_path: Path, monkeypatch) -> None:
+    import types
+    import app.innertube_client as it_mod
+    import app.auth_service as auth_mod
+    from app.config import ConfigManager
+    from app.error_logger import error_logger
+    from app.innertube_client import InnerTubeAuthClient, SessionExpiredError, _extract_yt_cookies_header, load_cookies_txt_as_list
+    from app.youtube_service import VideoItem, YouTubeService
+
+    sess_file = tmp_path / "innertube_session.json"
+    cookies_file = tmp_path / "cookies.txt"
+    profile_dir = tmp_path / "browser_auth"
+    profile_dir.mkdir(parents=True, exist_ok=True)
+    (profile_dir / "Local State").write_text("{}", encoding="utf-8")
+
+    monkeypatch.setattr(it_mod, "INNERTUBE_SESSION_FILE", sess_file)
+    monkeypatch.setattr(it_mod, "COOKIES_TXT_FILE", cookies_file)
+    monkeypatch.setattr(it_mod, "BROWSER_PROFILE_DIR", profile_dir)
+    monkeypatch.setattr(auth_mod, "COOKIES_TXT_FILE", cookies_file)
+    monkeypatch.setattr(auth_mod, "BROWSER_PROFILE_DIR", profile_dir)
+    InnerTubeAuthClient._SESSION_CACHE.clear()
+
+    # 1. Domain isolation: .youtube.com auth cookies must exclude .google.com cookies & Google-only cookies
+    mixed_cookies = [
+        {"domain": ".google.com", "path": "/", "secure": True, "expires": 0, "name": "SAPISID", "value": "g_sap"},
+        {"domain": ".google.com", "path": "/", "secure": True, "expires": 0, "name": "SID", "value": "g_sid"},
+        {"domain": ".google.com", "path": "/", "secure": True, "expires": 0, "name": "HSID", "value": "g_hsid"},
+        {"domain": ".google.com", "path": "/", "secure": True, "expires": 0, "name": "SIDCC", "value": "g_cc"},
+        {"domain": ".google.com", "path": "/", "secure": True, "expires": 0, "name": "LSID", "value": "g_lsid"},
+        {"domain": "accounts.google.com", "path": "/", "secure": True, "expires": 0, "name": "__Host-GAPS", "value": "g_gaps"},
+        {"domain": ".youtube.com", "path": "/", "secure": True, "expires": 0, "name": "SAPISID", "value": "yt_sap"},
+        {"domain": ".youtube.com", "path": "/", "secure": True, "expires": 0, "name": "__Secure-1PAPISID", "value": "yt_1p"},
+        {"domain": ".youtube.com", "path": "/", "secure": True, "expires": 0, "name": "__Secure-3PAPISID", "value": "yt_3p"},
+        {"domain": ".youtube.com", "path": "/", "secure": True, "expires": 0, "name": "SID", "value": "yt_sid"},
+        {"domain": ".youtube.com", "path": "/", "secure": True, "expires": 0, "name": "SIDCC", "value": "yt_cc"},
+    ]
+    hdr, sap = _extract_yt_cookies_header(mixed_cookies)
+    assert sap == "yt_sap"
+    assert "SID=yt_sid" in hdr
+    assert "SIDCC=yt_cc" in hdr
+    assert "g_sid" not in hdr and "g_hsid" not in hdr and "g_cc" not in hdr
+    assert "LSID=" not in hdr and "__Host-GAPS=" not in hdr
+
+    # Save session + cookies.txt with custom sanitized UA
+    c = InnerTubeAuthClient.from_cookies_list(
+        mixed_cookies,
+        label="Test User",
+        user_agent="Mozilla/5.0 HeadlessChrome/135.0.0.0 Safari/537.36",
+    )
+    assert "HeadlessChrome/" not in c.user_agent
+    c.save_session(label="Test User", cookies_list=mixed_cookies)
+
+    loaded = InnerTubeAuthClient.load_saved()
+    assert loaded is not None
+    assert loaded.user_agent == "Mozilla/5.0 Chrome/135.0.0.0 Safari/537.36"
+
+    # Update rotating cookie from HTTP Set-Cookie -> must update .youtube.com row only, preserving .google.com SIDCC
+    fake_resp = types.SimpleNamespace(
+        cookies=[types.SimpleNamespace(name="SIDCC", value="yt_cc_rotated", domain=".youtube.com", expires=0, secure=True)]
+    )
+    changed = loaded.update_cookies_from_response(fake_resp)
+    assert changed == ["SIDCC"]
+    rows = load_cookies_txt_as_list(cookies_file)
+    by_dom_val = {(r["domain"], r["name"]): r["value"] for r in rows}
+    assert by_dom_val[(".youtube.com", "SIDCC")] == "yt_cc_rotated"
+    assert by_dom_val[(".google.com", "SIDCC")] == "g_cc"
+
+    # Sync back from cookies.txt must still ignore .google.com HSID/LSID/g_sid
+    loaded._synced_cookies_mtime_ns = 0
+    rows_mod = []
+    for r in rows:
+        rc = dict(r)
+        if rc["domain"] == ".youtube.com" and rc["name"] == "SIDCC":
+            rc["value"] = "yt_cc_from_file"
+        rows_mod.append(rc)
+    it_mod.write_netscape_cookies(rows_mod, cookies_file)
+    synced = loaded.sync_from_cookies_txt()
+    assert synced == ["SIDCC"]
+    assert "SIDCC=yt_cc_from_file" in loaded.cookie_header
+    assert "g_hsid" not in loaded.cookie_header and "g_lsid" not in loaded.cookie_header
+
+    # 2. YTM headers & guest log flood suppression
+    auth_logs: list[str] = []
+    monkeypatch.setattr(
+        error_logger,
+        "log_auth_issue",
+        lambda msg, detail="", exc=None: auth_logs.append(f"{msg}|{detail}"),
+    )
+    loaded._api_key = "AIzaTest"
+    guest_payload = {
+        "responseContext": {
+            "serviceTrackingParams": [{"service": "GFEEDBACK", "params": [{"key": "logged_in", "value": "0"}]}]
+        }
+    }
+    monkeypatch.setattr(
+        it_mod.requests,
+        "post",
+        lambda *a, **kw: types.SimpleNamespace(status_code=200, json=lambda: guest_payload, raise_for_status=lambda: None, cookies=None),
+    )
+    for _ in range(5):
+        loaded._post("browse", {})
+    assert sum(1 for m in auth_logs if m.startswith("InnerTube response marked guest")) == 1
+
+    yt = YouTubeService(ConfigManager(tmp_path / "cfg_yt.json"))
+    captured_ytm_headers: list[dict[str, str]] = []
+    monkeypatch.setattr(
+        yt._http,
+        "post",
+        lambda url, params=None, headers=None, json=None, timeout=12: (
+            captured_ytm_headers.append(dict(headers or {})),
+            types.SimpleNamespace(status_code=200, json=lambda: guest_payload, raise_for_status=lambda: None, cookies=None),
+        )[1],
+    )
+    loaded.session_state = "saved"
+    for _ in range(4):
+        yt._post_ytm("browse", {"browseId": "FEmusic_home"}, auth_client=loaded)
+    assert "SAPISIDHASH " in captured_ytm_headers[0]["Authorization"]
+    assert "SAPISID1PHASH " in captured_ytm_headers[0]["Authorization"]
+    assert "SAPISID3PHASH " in captured_ytm_headers[0]["Authorization"]
+    assert captured_ytm_headers[0]["User-Agent"] == "Mozilla/5.0 Chrome/135.0.0.0 Safari/537.36"
+    assert sum(1 for m in auth_logs if m.startswith("YTM InnerTube response marked guest")) == 1
+
+    # 3. Silent browser profile auto-refresh recovers expired session
+    cfg = ConfigManager(tmp_path / "cfg_v236.json")
+    cfg.set("account", "use_cookies", True)
+    cfg.set("account", "auth_source", "browser")
+    auth = auth_mod.AuthAndSubscriptionsService(cfg)
+
+    refresh_calls: list[str] = []
+
+    def _fake_profile_refresh(browser_exe=None, timeout_sec=20) -> bool:
+        refresh_calls.append("browser")
+        refreshed = [
+            {"domain": ".youtube.com", "path": "/", "secure": True, "expires": 0, "name": "SAPISID", "value": "yt_sap_new"},
+            {"domain": ".youtube.com", "path": "/", "secure": True, "expires": 0, "name": "SID", "value": "yt_sid_new"},
+            {"domain": ".youtube.com", "path": "/", "secure": True, "expires": 0, "name": "__Secure-1PSIDTS", "value": "ts_new"},
+        ]
+        nc = InnerTubeAuthClient.from_cookies_list(refreshed, label="Test User", user_agent=loaded.user_agent)
+        nc.save_session(label="Test User", cookies_list=refreshed)
+        return True
+
+    monkeypatch.setattr(auth_mod, "refresh_browser_profile_session", _fake_profile_refresh)
+    monkeypatch.setattr(
+        InnerTubeAuthClient,
+        "verify_session",
+        lambda self: (setattr(self, "session_state", "verified" if "yt_sap_new" in self.sapisid else "expired") or self.session_state),
+    )
+
+    assert auth.verify_google_session(allow_silent_refresh=False) == "expired"
+    assert refresh_calls == []
+    assert auth.verify_google_session(allow_silent_refresh=True) == "verified"
+    assert refresh_calls == ["browser"]
+
+    # 4. Runtime SessionExpiredError transparently triggers silent Firefox refresh & retry in _call_innertube
+    cfg.set("account", "auth_source", "firefox")
+    auth._last_silent_refresh_ts = 0.0
+
+    def _fake_ff_import(browser_name: str, profile=None) -> str:
+        refresh_calls.append(browser_name)
+        refreshed = [
+            {"domain": ".youtube.com", "path": "/", "secure": True, "expires": 0, "name": "SAPISID", "value": "yt_sap_ff"},
+            {"domain": ".youtube.com", "path": "/", "secure": True, "expires": 0, "name": "SID", "value": "yt_sid_ff"},
+        ]
+        nc = InnerTubeAuthClient.from_cookies_list(refreshed, label="FF User")
+        nc.save_session(label="FF User", cookies_list=refreshed)
+        return "FF User"
+
+    monkeypatch.setattr(auth_mod, "import_cookies_from_installed_browser", _fake_ff_import)
+
+    def _fake_home(self, start=1, limit=50):
+        if "yt_sap_ff" not in self.sapisid:
+            raise SessionExpiredError("expired")
+        return ([VideoItem(video_id="v1", title="Fresh", url="https://youtube.com/watch?v=v1")], False)
+
+    monkeypatch.setattr(InnerTubeAuthClient, "fetch_home_feed_paged", _fake_home)
+    items, more = auth.fetch_google_home_paged(start=1, limit=10)
+    assert len(items) == 1 and items[0].video_id == "v1" and more is False
+    assert refresh_calls == ["browser", "firefox"]
+
+    # 5. USER_SESSION_ID (_u suffix), AuthUser/PageId headers, 403 ytcfg retry, and LOGIN_INFO wipe detection
+    monkeypatch.undo()
+    monkeypatch.setattr(it_mod, "INNERTUBE_SESSION_FILE", sess_file)
+    monkeypatch.setattr(it_mod, "COOKIES_TXT_FILE", cookies_file)
+    monkeypatch.setattr(it_mod, "BROWSER_PROFILE_DIR", profile_dir)
+    InnerTubeAuthClient._SESSION_CACHE.clear()
+
+    post_headers_seen: list[dict[str, str]] = []
+    html_sample = (
+        '"INNERTUBE_API_KEY":"AIzaNewKey","INNERTUBE_CONTEXT_CLIENT_VERSION":"2.20260708.00.00",'
+        '"INNERTUBE_CONTEXT_CLIENT_NAME":"1","VISITOR_DATA":"CgtVis","SESSION_INDEX":"1",'
+        '"DELEGATED_SESSION_ID":"109988","USER_SESSION_ID":"usr_sess_42"'
+    )
+    monkeypatch.setattr(
+        it_mod.requests,
+        "get",
+        lambda *a, **kw: types.SimpleNamespace(
+            status_code=200,
+            url="https://www.youtube.com/",
+            text=html_sample,
+            cookies=None,
+            raise_for_status=lambda: None,
+        ),
+    )
+
+    def _fake_post_403_then_ok(url, headers=None, json=None, timeout=20):
+        post_headers_seen.append(dict(headers or {}))
+        if len(post_headers_seen) == 1:
+            return types.SimpleNamespace(status_code=403, cookies=None)
+        return types.SimpleNamespace(
+            status_code=200,
+            cookies=None,
+            raise_for_status=lambda: None,
+            json=lambda: {"responseContext": {"serviceTrackingParams": [{"service": "GFEEDBACK", "params": [{"key": "logged_in", "value": "1"}]}]}},
+        )
+
+    monkeypatch.setattr(it_mod.requests, "post", _fake_post_403_then_ok)
+    u_client = InnerTubeAuthClient.from_cookies_list(mixed_cookies, label="Brand User")
+    u_client._api_key = "AIzaOld"
+    u_client.save_session(label="Brand User", cookies_list=mixed_cookies)
+    res_data = u_client._post("browse", {})
+    assert len(post_headers_seen) == 2
+    assert post_headers_seen[1]["X-Goog-AuthUser"] == "1"
+    assert post_headers_seen[1]["X-Goog-PageId"] == "109988"
+    assert post_headers_seen[1]["X-Goog-Visitor-Id"] == "CgtVis"
+    assert post_headers_seen[1]["X-Youtube-Bootstrap-Logged-In"] == "true"
+    assert post_headers_seen[1]["Authorization"].endswith("_u")
+    assert res_data["responseContext"]
+
+    # Persistence of ytcfg metadata across load_saved
+    InnerTubeAuthClient._SESSION_CACHE.clear()
+    reloaded2 = InnerTubeAuthClient.load_saved()
+    assert reloaded2 is not None
+    assert reloaded2._session_index == "1" and reloaded2._delegated_session_id == "109988" and reloaded2._user_session_id == "usr_sess_42"
+
+    # Explicit LOGIN_INFO wipe marks session expired immediately
+    wipe_resp = types.SimpleNamespace(
+        cookies=[types.SimpleNamespace(name="LOGIN_INFO", value="", domain=".youtube.com", expires=0, secure=True)]
+    )
+    reloaded2.update_cookies_from_response(wipe_resp)
+    assert reloaded2.session_state == "expired"
+
+    # 6. Playlist URL collection download resolves actual playlist title & Settings Enter/Escape IDs
+    import wx
+    from app.ui.details_dialogs import DownloadManager
+    from app.ui.settings_dialog import SettingsDialog
+
+    class _FakeYdl:
+        def __init__(self, *a, **kw):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def extract_info(self, url, download=False):
+            return {
+                "title": "My Favorite Tracks",
+                "entries": [
+                    {"id": "vid1", "title": "Song 1", "url": "https://www.youtube.com/watch?v=vid1"},
+                    {"id": "vid2", "title": "Song 2", "url": "https://www.youtube.com/watch?v=vid2"},
+                ],
+            }
+
+    yt_dl = YouTubeService(cfg)
+    monkeypatch.setattr(yt_dl, "_open_ydl", lambda opts: _FakeYdl())
+    queued_calls: list[tuple[str, str]] = []
+    dm = DownloadManager(yt_dl)
+    monkeypatch.setattr(
+        dm,
+        "start_download",
+        lambda title, url, mode, **kw: queued_calls.append((title, str(kw.get("subfolder") or ""))),
+    )
+    pl_url = "https://youtube.com/playlist?list=PLOe6xBZOrY6M&si=YDGmHjL_qt7T2mHm"
+    dm.start_collection_download(pl_url, pl_url, "audio", is_channel=False)
+    for _ in range(40):
+        if len(queued_calls) == 2:
+            break
+        import time as _t
+        _t.sleep(0.05)
+    assert queued_calls == [("Song 1", "My Favorite Tracks"), ("Song 2", "My Favorite Tracks")]
+
+    wx_app = wx.App(False)
+    try:
+        sdlg = SettingsDialog(None, cfg)
+        try:
+            assert sdlg.GetAffirmativeId() == wx.ID_OK
+            assert sdlg.GetEscapeId() == wx.ID_CANCEL
+            end_codes: list[int] = []
+            monkeypatch.setattr(sdlg, "IsModal", lambda: True)
+            monkeypatch.setattr(sdlg, "EndModal", lambda code: end_codes.append(int(code)))
+            monkeypatch.setattr(sdlg, "FindFocus", lambda: sdlg.speech_cb)
+
+            ev_enter = types.SimpleNamespace(
+                GetKeyCode=lambda: wx.WXK_RETURN,
+                GetModifiers=lambda: 0,
+                Skip=lambda: None,
+            )
+            sdlg._on_dialog_char_hook(ev_enter)
+            ev_esc = types.SimpleNamespace(
+                GetKeyCode=lambda: wx.WXK_ESCAPE,
+                GetModifiers=lambda: 0,
+                Skip=lambda: None,
+            )
+            sdlg._on_dialog_char_hook(ev_esc)
+            assert end_codes == [wx.ID_OK, wx.ID_CANCEL]
+        finally:
+            sdlg.Destroy()
+    finally:
+        wx_app.Destroy()
+
+
+
+
 
 
 

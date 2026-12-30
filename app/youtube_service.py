@@ -581,7 +581,7 @@ class YouTubeService:
 
         client_ctx: dict[str, str] = {
             "clientName": "WEB_REMIX",
-            "clientVersion": "1.20241127.01.00",
+            "clientVersion": "1.20260707.12.00",
             "hl": "en",
         }
         gl_clean = (gl or "").strip().upper()
@@ -596,18 +596,37 @@ class YouTubeService:
         if has_auth:
             origin = "https://music.youtube.com"
             if hasattr(auth_client, "get_auth_headers"):
-                headers = auth_client.get_auth_headers(origin)
+                headers = {
+                    "X-Youtube-Client-Name": "67",
+                    "X-Youtube-Client-Version": "1.20260707.12.00",
+                    **auth_client.get_auth_headers(origin),
+                }
             else:
                 ts = int(time.time())
                 sapisid = str(getattr(auth_client, "sapisid", "") or "")
                 cookie_hdr = str(getattr(auth_client, "cookie_header", "") or "")
                 if sapisid and cookie_hdr:
-                    digest = hashlib.sha1(f"{ts} {sapisid} {origin}".encode("utf-8")).hexdigest()
+                    uid = str(getattr(auth_client, "_user_session_id", "") or "").strip()
+                    suffix = "_u" if uid else ""
+                    auth_parts = []
+                    base_raw = f"{uid} {ts} {sapisid} {origin}" if uid else f"{ts} {sapisid} {origin}"
+                    auth_parts.append(f"SAPISIDHASH {ts}_{hashlib.sha1(base_raw.encode('utf-8')).hexdigest()}{suffix}")
+                    for cname, prefix in (("__Secure-1PAPISID", "SAPISID1PHASH"), ("__Secure-3PAPISID", "SAPISID3PHASH")):
+                        m_c = re.search(rf"(?:^|;\s*){re.escape(cname)}=([^;]+)", cookie_hdr)
+                        if m_c and m_c.group(1):
+                            raw_c = f"{uid} {ts} {m_c.group(1)} {origin}" if uid else f"{ts} {m_c.group(1)} {origin}"
+                            d_c = hashlib.sha1(raw_c.encode("utf-8")).hexdigest()
+                            auth_parts.append(f"{prefix} {ts}_{d_c}{suffix}")
                     headers = {
+                        "User-Agent": str(getattr(auth_client, "user_agent", "") or self._http.headers.get("User-Agent") or ""),
                         "Origin": origin,
                         "X-Origin": origin,
-                        "X-Goog-AuthUser": "0",
-                        "Authorization": f"SAPISIDHASH {ts}_{digest}",
+                        "Referer": origin + "/",
+                        "X-Youtube-Client-Name": "67",
+                        "X-Youtube-Client-Version": "1.20260707.12.00",
+                        "X-Youtube-Bootstrap-Logged-In": "true",
+                        "X-Goog-AuthUser": str(getattr(auth_client, "_session_index", None) or "0"),
+                        "Authorization": " ".join(auth_parts),
                         "Cookie": cookie_hdr,
                     }
         jar = getattr(self._http, "cookies", None)
@@ -636,8 +655,10 @@ class YouTubeService:
         if has_auth:
             li = _response_logged_in_state(data)
             if li is False and hasattr(auth_client, "session_state"):
+                was_expired = getattr(auth_client, "session_state", "") == "expired"
                 auth_client.session_state = "expired"
-                error_logger.log_auth_issue("YTM InnerTube response marked guest", f"endpoint={endpoint}, logged_in=False")
+                if not was_expired:
+                    error_logger.log_auth_issue("YTM InnerTube response marked guest", f"endpoint={endpoint}, logged_in=False")
             elif li is True and getattr(auth_client, "session_state", "") == "saved":
                 auth_client.session_state = "verified"
         return data
@@ -1756,17 +1777,18 @@ class YouTubeService:
         items, _more = self.search_paged(query, search_type=search_type, start=1, limit=limit)
         return items
 
-    def fetch_url_items_paged(
+    def _extract_url_items_paged(
         self,
         url: str,
         start: int = 1,
         limit: int | None = None,
         unlimited_cap: int = 0,
         _use_cookies: bool = True,
-    ) -> tuple[list[VideoItem], bool]:
+    ) -> tuple[list[VideoItem], bool, str]:
         m_ytm = re.match(r"^https?://music\.youtube\.com/browse/([A-Za-z0-9_-]+)", url.strip())
         if m_ytm:
-            return self.fetch_ytm_browse_paged(m_ytm.group(1), start=start, limit=limit)
+            items, has_more = self.fetch_ytm_browse_paged(m_ytm.group(1), start=start, limit=limit)
+            return items, has_more, ""
 
         page_size = self._resolve_page_limit(limit)
         opts = self._build_base_opts()
@@ -1785,8 +1807,15 @@ class YouTubeService:
             info = ydl.extract_info(url, download=False)
 
         if not info:
-            return [], False
+            return [], False, ""
 
+        collection_title = str(
+            info.get("playlist_title")
+            or info.get("title")
+            or info.get("channel")
+            or info.get("uploader")
+            or ""
+        ).strip()
         entries = info.get("entries")
         if entries is not None:
             items: list[VideoItem] = []
@@ -1805,11 +1834,32 @@ class YouTubeService:
                     items.append(item)
             if page_size > 0:
                 has_more = len(items) > page_size
-                return items[:page_size], has_more
-            return items, False
+                return items[:page_size], has_more, collection_title
+            return items, False, collection_title
 
         single = self._entry_to_item(info)
-        return ([single] if single else []), False
+        return ([single] if single else []), False, collection_title
+
+    def fetch_url_items_paged(
+        self,
+        url: str,
+        start: int = 1,
+        limit: int | None = None,
+        unlimited_cap: int = 0,
+        _use_cookies: bool = True,
+    ) -> tuple[list[VideoItem], bool]:
+        items, has_more, _title = self._extract_url_items_paged(
+            url,
+            start=start,
+            limit=limit,
+            unlimited_cap=unlimited_cap,
+            _use_cookies=_use_cookies,
+        )
+        return items, has_more
+
+    def fetch_url_items_with_title(self, url: str, limit: int = 50) -> tuple[list[VideoItem], str]:
+        items, _more, col_title = self._extract_url_items_paged(url, start=1, limit=limit)
+        return items, col_title
 
     def fetch_url_items(self, url: str, limit: int = 50) -> list[VideoItem]:
         items, _more = self.fetch_url_items_paged(url, start=1, limit=limit)

@@ -215,6 +215,34 @@ AUTH_COOKIE_NAMES: frozenset[str] = frozenset(
     }
 )
 
+# Google-account-only cookies must remain in cookies.txt for accounts.google.com,
+# but should NOT be sent in YouTube's Cookie header or merged into InnerTube headers.
+_GOOGLE_ONLY_COOKIE_NAMES: frozenset[str] = frozenset(
+    {
+        "LSID",
+        "OSID",
+        "__Secure-OSID",
+        "__Host-GAPS",
+        "__Host-1PLSID",
+        "__Host-3PLSID",
+        "ACCOUNT_CHOOSER",
+    }
+)
+
+
+def _sanitize_browser_ua(ua: str | None) -> str:
+    clean = str(ua or "").strip().replace("HeadlessChrome/", "Chrome/")
+    return clean or DEFAULT_UA
+
+
+def _normalize_cookie_domain_family(dom: str) -> str:
+    low = str(dom or "").lstrip(".").lower()
+    if low == "youtube.com" or low.endswith(".youtube.com"):
+        return "youtube"
+    if low == "google.com" or low.endswith(".google.com"):
+        return "google"
+    return ""
+
 
 def _atomic_write_text(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -231,17 +259,38 @@ def _atomic_write_text(path: Path, text: str) -> None:
 
 
 def _extract_yt_cookies_header(cookies: list[dict[str, Any]]) -> tuple[str, str]:
-    """Return (cookie_header_string, sapisid_value) for youtube.com."""
-    by_name: dict[str, str] = {}
+    """Return (cookie_header_string, sapisid_value) for youtube.com without .google.com pollution."""
+    now_ts = int(time.time())
+    yt_by_name: dict[str, str] = {}
+    google_by_name: dict[str, str] = {}
     for c in cookies:
-        dom = str(c.get("domain") or "").lower()
-        if "youtube.com" in dom or "google.com" in dom:
-            name = str(c.get("name") or "")
-            val = str(c.get("value") or "")
-            if name and val:
-                # Prefer youtube.com domain cookies over google.com when same name
-                if name not in by_name or "youtube.com" in dom:
-                    by_name[name] = val
+        fam = _normalize_cookie_domain_family(str(c.get("domain") or ""))
+        if not fam:
+            continue
+        name = str(c.get("name") or "").strip()
+        val = str(c.get("value") or "").strip()
+        if not name or not val or val.lower() == "deleted":
+            continue
+        if name in _GOOGLE_ONLY_COOKIE_NAMES:
+            continue
+        try:
+            exp = int(float(c.get("expires") or 0))
+        except Exception:
+            exp = 0
+        if exp > 0 and exp < now_ts:
+            continue
+        if fam == "youtube":
+            yt_by_name[name] = val
+        elif fam == "google":
+            google_by_name[name] = val
+
+    # When youtube.com has its own SAPISID cookies, keep YouTube's Cookie header strictly isolated
+    # from .google.com cookies (mixed .google.com SID/SIDCC/HSID breaks WEB/WEB_REMIX auth).
+    yt_has_sapisid = bool({"SAPISID", "__Secure-3PAPISID", "__Secure-1PAPISID"} & set(yt_by_name))
+    if yt_has_sapisid:
+        by_name = yt_by_name
+    else:
+        by_name = {**google_by_name, **yt_by_name}
 
     sapisid = by_name.get("SAPISID") or by_name.get("__Secure-3PAPISID") or by_name.get("__Secure-1PAPISID") or ""
     header = "; ".join(f"{k}={v}" for k, v in by_name.items())
@@ -263,6 +312,7 @@ class SessionExpiredError(RuntimeError):
 
 
 _SESSION_LOCK = threading.RLock()
+_BROWSER_LOCK = threading.Lock()
 
 
 def _parse_cookie_header(header: str) -> dict[str, str]:
@@ -274,7 +324,7 @@ def _parse_cookie_header(header: str) -> dict[str, str]:
         k, v = chunk.split("=", 1)
         name = k.strip()
         val = v.strip()
-        if name and val:
+        if name and val and val.lower() != "deleted":
             out[name] = val
     return out
 
@@ -328,6 +378,41 @@ def _ytm_library_has_sections(data: Any) -> bool:
     return False
 
 
+def _cdp_close_browser(port: int, proc: subprocess.Popen[Any]) -> None:
+    """Close Chromium cleanly via CDP Browser.close so cookies/profile SQLite flush to disk."""
+    if proc.poll() is not None:
+        return
+    try:
+        raw = urllib.request.urlopen(f"http://127.0.0.1:{port}/json/version", timeout=1.0).read()
+        info = json.loads(raw)
+        ws_url = str(info.get("webSocketDebuggerUrl") or "")
+        if not ws_url:
+            raw_list = urllib.request.urlopen(f"http://127.0.0.1:{port}/json/list", timeout=1.0).read()
+            targets = json.loads(raw_list)
+            tgt = next((t for t in targets if t.get("webSocketDebuggerUrl")), None)
+            ws_url = str((tgt or {}).get("webSocketDebuggerUrl") or "")
+        if ws_url:
+            async def _send_close() -> None:
+                async with aiohttp.ClientSession() as session:
+                    async with session.ws_connect(ws_url, timeout=2) as ws:
+                        await ws.send_json({"id": 999, "method": "Browser.close"})
+                        await asyncio.sleep(0.15)
+            asyncio.run(_send_close())
+    except Exception:
+        pass
+    try:
+        proc.wait(timeout=5)
+        return
+    except Exception:
+        pass
+    if proc.poll() is None:
+        proc.terminate()
+        try:
+            proc.wait(timeout=3)
+        except Exception:
+            proc.kill()
+
+
 def interactive_browser_login(
     timeout_sec: int = 240,
     browser_exe: str | None = None,
@@ -348,78 +433,101 @@ def interactive_browser_login(
     port = _pick_free_port()
     login_url = "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fwww.youtube.com%2F"
 
-    try:
-        proc = subprocess.Popen(
-            [
-                exe,
-                f"--user-data-dir={BROWSER_PROFILE_DIR}",
-                f"--remote-debugging-port={port}",
-                "--no-first-run",
-                "--no-default-browser-check",
-                "--new-window",
-                f"--app={login_url}",
-            ],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
-    except Exception as exc:
-        raise BrowserLoginError("launch_failed", str(exc), browser=exe) from exc
+    with _BROWSER_LOCK:
+        try:
+            proc = subprocess.Popen(
+                [
+                    exe,
+                    f"--user-data-dir={BROWSER_PROFILE_DIR}",
+                    f"--remote-debugging-port={port}",
+                    "--no-first-run",
+                    "--no-default-browser-check",
+                    "--new-window",
+                    f"--app={login_url}",
+                ],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        except Exception as exc:
+            raise BrowserLoginError("launch_failed", str(exc), browser=exe) from exc
 
-    captured_cookies: list[dict[str, Any]] = []
-    deadline = time.monotonic() + timeout_sec
+        captured_cookies: list[dict[str, Any]] = []
+        captured_ua: str = DEFAULT_UA
+        deadline = time.monotonic() + timeout_sec
 
-    async def _poll_cdp() -> list[dict[str, Any]]:
-        nonlocal captured_cookies
-        while time.monotonic() < deadline:
-            if proc.poll() is not None:
-                break
-            try:
-                raw = urllib.request.urlopen(f"http://127.0.0.1:{port}/json/list", timeout=1.5).read()
-                targets = json.loads(raw)
-                page_target = next((t for t in targets if t.get("webSocketDebuggerUrl") and t.get("type") == "page"), None)
-                if page_target:
-                    cur_url = str(page_target.get("url") or "").lower()
-                    ws_url = page_target["webSocketDebuggerUrl"]
-                    async with aiohttp.ClientSession() as session:
-                        async with session.ws_connect(ws_url, timeout=5) as ws:
-                            await ws.send_json({"id": 1, "method": "Network.getAllCookies"})
-                            msg = await ws.receive_json(timeout=5)
-                            cookies = (msg.get("result") or {}).get("cookies") or []
-                            yt_cookies = [
-                                c
-                                for c in cookies
-                                if "youtube.com" in str(c.get("domain", "")).lower()
-                                or "google.com" in str(c.get("domain", "")).lower()
-                            ]
-                            names_yt = {
-                                c["name"]
-                                for c in yt_cookies
-                                if "youtube.com" in str(c.get("domain", "")).lower()
-                            }
-                            on_youtube = (
-                                ("youtube.com" in cur_url or "music.youtube.com" in cur_url)
-                                and "accounts.google" not in cur_url
-                                and "consent.youtube" not in cur_url
-                            )
-                            has_auth = bool({"SAPISID", "__Secure-3PAPISID", "__Secure-1PAPISID"} & names_yt) and bool(
-                                {"SID", "__Secure-3PSID", "__Secure-1PSID"} & names_yt
-                            )
-                            if on_youtube and has_auth:
-                                return yt_cookies
-            except Exception:
-                pass
-            await asyncio.sleep(0.35)
-        return []
+        async def _poll_cdp() -> list[dict[str, Any]]:
+            nonlocal captured_ua
+            auth_seen_at: float | None = None
+            while time.monotonic() < deadline:
+                if proc.poll() is not None:
+                    break
+                try:
+                    raw = urllib.request.urlopen(f"http://127.0.0.1:{port}/json/list", timeout=1.5).read()
+                    targets = json.loads(raw)
+                    page_target = next(
+                        (t for t in targets if t.get("webSocketDebuggerUrl") and t.get("type") == "page"),
+                        None,
+                    )
+                    if page_target:
+                        cur_url = str(page_target.get("url") or "").lower()
+                        ws_url = page_target["webSocketDebuggerUrl"]
+                        async with aiohttp.ClientSession() as session:
+                            async with session.ws_connect(ws_url, timeout=5) as ws:
+                                await ws.send_json({"id": 1, "method": "Network.getAllCookies"})
+                                msg = await ws.receive_json(timeout=5)
+                                if msg.get("id") == 1:
+                                    cookies = (msg.get("result") or {}).get("cookies") or []
+                                else:
+                                    cookies = []
+                                yt_cookies = [
+                                    c
+                                    for c in cookies
+                                    if "youtube.com" in str(c.get("domain", "")).lower()
+                                    or "google.com" in str(c.get("domain", "")).lower()
+                                ]
+                                names_yt = {
+                                    c["name"]
+                                    for c in yt_cookies
+                                    if "youtube.com" in str(c.get("domain", "")).lower()
+                                }
+                                on_youtube = (
+                                    ("youtube.com" in cur_url or "music.youtube.com" in cur_url)
+                                    and "accounts.google" not in cur_url
+                                    and "consent.youtube" not in cur_url
+                                )
+                                has_auth = bool({"SAPISID", "__Secure-3PAPISID", "__Secure-1PAPISID"} & names_yt) and bool(
+                                    {"SID", "__Secure-3PSID", "__Secure-1PSID"} & names_yt
+                                )
+                                if on_youtube and has_auth:
+                                    now = time.monotonic()
+                                    if auth_seen_at is None:
+                                        auth_seen_at = now
+                                    has_fresh = ("LOGIN_INFO" in names_yt) and bool(
+                                        {"__Secure-1PSIDTS", "__Secure-3PSIDTS", "SIDCC"} & names_yt
+                                    )
+                                    if has_fresh or (now - auth_seen_at) >= 2.5:
+                                        try:
+                                            await ws.send_json({"id": 2, "method": "Browser.getVersion"})
+                                            vmsg = await ws.receive_json(timeout=2)
+                                            ua_raw = str((vmsg.get("result") or {}).get("userAgent") or "")
+                                            if ua_raw:
+                                                captured_ua = _sanitize_browser_ua(ua_raw)
+                                        except Exception:
+                                            pass
+                                        try:
+                                            await ws.send_json({"id": 99, "method": "Browser.close"})
+                                        except Exception:
+                                            pass
+                                        return yt_cookies
+                except Exception:
+                    pass
+                await asyncio.sleep(0.35)
+            return []
 
-    try:
-        captured_cookies = asyncio.run(_poll_cdp())
-    finally:
-        if proc.poll() is None:
-            proc.terminate()
-            try:
-                proc.wait(timeout=3)
-            except Exception:
-                proc.kill()
+        try:
+            captured_cookies = asyncio.run(_poll_cdp())
+        finally:
+            _cdp_close_browser(port, proc)
 
     if not captured_cookies:
         raise BrowserLoginError(
@@ -428,10 +536,183 @@ def interactive_browser_login(
             browser=exe,
         )
 
-    client = InnerTubeAuthClient.from_cookies_list(captured_cookies)
+    client = InnerTubeAuthClient.from_cookies_list(captured_cookies, user_agent=captured_ua)
     label = client.fetch_account_name() or "Google / YouTube"
     client.save_session(label=label, cookies_list=captured_cookies)
     return captured_cookies, label
+
+
+def refresh_browser_profile_session(browser_exe: str | None = None, timeout_sec: int = 20) -> bool:
+    """Silently refresh YouTube cookies using the persistent Chromium profile in data/browser_auth."""
+    if not ((BROWSER_PROFILE_DIR / "Local State").is_file() or (BROWSER_PROFILE_DIR / "Default").is_dir()):
+        return False
+
+    exe = (browser_exe or "").strip()
+    if not exe or not os.path.isfile(exe):
+        exe = find_chromium_browser() or ""
+    if not exe or not os.path.isfile(exe):
+        return False
+
+    if not _BROWSER_LOCK.acquire(blocking=False):
+        return False
+
+    try:
+        existing = InnerTubeAuthClient.load_saved()
+        base_ua = _sanitize_browser_ua(getattr(existing, "user_agent", "") if existing else DEFAULT_UA)
+        prev_hdr = str(getattr(existing, "cookie_header", "") or "")
+        prev_map = _parse_cookie_header(prev_hdr)
+        port = _pick_free_port()
+
+        cmd = [
+            exe,
+            f"--user-data-dir={BROWSER_PROFILE_DIR}",
+            f"--remote-debugging-port={port}",
+            "--headless=new",
+            f"--user-agent={base_ua}",
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--disable-gpu",
+            "--mute-audio",
+            "https://www.youtube.com/",
+        ]
+        popen_kw: dict[str, Any] = {
+            "stdout": subprocess.DEVNULL,
+            "stderr": subprocess.DEVNULL,
+        }
+        if os.name == "nt" and hasattr(subprocess, "CREATE_NO_WINDOW"):
+            popen_kw["creationflags"] = subprocess.CREATE_NO_WINDOW
+
+        try:
+            proc = subprocess.Popen(cmd, **popen_kw)
+        except Exception as exc:
+            error_logger.log_auth_issue("Silent profile refresh failed to start browser", exc=exc)
+            return False
+
+        refreshed_cookies: list[dict[str, Any]] = []
+        captured_ua = base_ua
+        aborted_login_wall = False
+        deadline = time.monotonic() + max(8, int(timeout_sec))
+
+        async def _poll_refresh() -> list[dict[str, Any]]:
+            nonlocal captured_ua, aborted_login_wall
+            yt_seen_at: float | None = None
+            login_wall_since: float | None = None
+            while time.monotonic() < deadline:
+                if proc.poll() is not None:
+                    break
+                try:
+                    raw = urllib.request.urlopen(f"http://127.0.0.1:{port}/json/list", timeout=1.5).read()
+                    targets = json.loads(raw)
+                    page_target = next(
+                        (t for t in targets if t.get("webSocketDebuggerUrl") and t.get("type") == "page"),
+                        None,
+                    )
+                    if page_target:
+                        cur_url = str(page_target.get("url") or "").lower()
+                        is_login_wall = (
+                            "accounts.google." in cur_url
+                            and any(
+                                seg in cur_url
+                                for seg in ("/servicelogin", "/v3/signin", "/interactivelogin", "/accountchooser", "/signin/rejected")
+                            )
+                        )
+                        if is_login_wall:
+                            now = time.monotonic()
+                            if login_wall_since is None:
+                                login_wall_since = now
+                            elif (now - login_wall_since) >= 2.0:
+                                aborted_login_wall = True
+                                return []
+                        else:
+                            login_wall_since = None
+
+                        ws_url = page_target["webSocketDebuggerUrl"]
+                        on_youtube = (
+                            ("youtube.com" in cur_url or "music.youtube.com" in cur_url)
+                            and "accounts.google" not in cur_url
+                            and "consent.youtube" not in cur_url
+                        )
+                        if on_youtube:
+                            now = time.monotonic()
+                            if yt_seen_at is None:
+                                yt_seen_at = now
+                            async with aiohttp.ClientSession() as session:
+                                async with session.ws_connect(ws_url, timeout=5) as ws:
+                                    await ws.send_json({"id": 1, "method": "Network.getAllCookies"})
+                                    msg = await ws.receive_json(timeout=5)
+                                    cookies = (msg.get("result") or {}).get("cookies") or []
+                                    yt_cookies = [
+                                        c
+                                        for c in cookies
+                                        if "youtube.com" in str(c.get("domain", "")).lower()
+                                        or "google.com" in str(c.get("domain", "")).lower()
+                                    ]
+                                    yt_map = {
+                                        str(c.get("name") or ""): str(c.get("value") or "")
+                                        for c in yt_cookies
+                                        if "youtube.com" in str(c.get("domain", "")).lower()
+                                    }
+                                    names_yt = set(yt_map.keys())
+                                    has_auth = bool({"SAPISID", "__Secure-3PAPISID", "__Secure-1PAPISID"} & names_yt) and bool(
+                                        {"SID", "__Secure-3PSID", "__Secure-1PSID"} & names_yt
+                                    )
+                                    rotated_any = any(
+                                        yt_map.get(k) and yt_map.get(k) != prev_map.get(k)
+                                        for k in ("__Secure-1PSIDTS", "__Secure-3PSIDTS", "SIDCC", "__Secure-1PSIDCC", "__Secure-3PSIDCC")
+                                    )
+                                    elapsed_yt = now - yt_seen_at
+                                    if has_auth and (elapsed_yt >= 1.5 or (rotated_any and elapsed_yt >= 0.8)):
+                                        try:
+                                            await ws.send_json({"id": 2, "method": "Browser.getVersion"})
+                                            vmsg = await ws.receive_json(timeout=2)
+                                            ua_raw = str((vmsg.get("result") or {}).get("userAgent") or "")
+                                            if ua_raw:
+                                                captured_ua = _sanitize_browser_ua(ua_raw)
+                                        except Exception:
+                                            pass
+                                        try:
+                                            await ws.send_json({"id": 99, "method": "Browser.close"})
+                                        except Exception:
+                                            pass
+                                        return yt_cookies
+                except Exception:
+                    pass
+                await asyncio.sleep(0.35)
+            return []
+
+        try:
+            refreshed_cookies = asyncio.run(_poll_refresh())
+        finally:
+            _cdp_close_browser(port, proc)
+
+        if aborted_login_wall:
+            error_logger.log_auth_issue("Silent profile refresh reached Google sign-in page; manual sign-in required")
+            return False
+        if not refreshed_cookies:
+            error_logger.log_auth_issue("Silent profile refresh timed out without auth cookies")
+            return False
+
+        hdr, sapisid = _extract_yt_cookies_header(refreshed_cookies)
+        if not hdr or not sapisid:
+            error_logger.log_auth_issue("Silent profile refresh yielded incomplete YouTube cookies")
+            return False
+
+        client = InnerTubeAuthClient(
+            cookie_header=hdr,
+            sapisid=sapisid,
+            account_label=getattr(existing, "account_label", "") or "",
+            session_state="saved",
+            user_agent=captured_ua,
+        )
+        if not client.account_label or client.account_label.startswith("Google"):
+            fetched = client.fetch_account_name()
+            if fetched:
+                client.account_label = fetched
+        client.save_session(label=client.account_label or "Google / YouTube", cookies_list=refreshed_cookies)
+        error_logger.log_auth_issue("Silent Chromium profile cookie refresh completed", f"cookies={len(refreshed_cookies)}")
+        return True
+    finally:
+        _BROWSER_LOCK.release()
 
 
 def resolve_firefox_profile_path(folder: str | Path) -> str | None:
@@ -541,20 +822,38 @@ class InnerTubeAuthClient:
         sapisid: str = "",
         account_label: str = "",
         session_state: str = "saved",
+        user_agent: str = "",
     ) -> None:
         self.cookie_header = cookie_header
         self.sapisid = sapisid
         self.account_label = account_label
         self.session_state = session_state if cookie_header and sapisid else "disconnected"
+        self.user_agent = _sanitize_browser_ua(user_agent)
         self._api_key = ""
+        self._client_name = "1"
         self._client_version = "2.20251101.00.00"
         self._visitor_data = ""
+        self._session_index: str | None = None
+        self._delegated_session_id: str | None = None
+        self._user_session_id: str | None = None
+        self._ytcfg_fetched_at: float = 0.0
         self._synced_cookies_mtime_ns = 0
 
     @classmethod
-    def from_cookies_list(cls, cookies: list[dict[str, Any]], label: str = "") -> "InnerTubeAuthClient":
+    def from_cookies_list(
+        cls,
+        cookies: list[dict[str, Any]],
+        label: str = "",
+        user_agent: str = "",
+    ) -> "InnerTubeAuthClient":
         hdr, sapisid = _extract_yt_cookies_header(cookies)
-        return cls(cookie_header=hdr, sapisid=sapisid, account_label=label, session_state="saved")
+        return cls(
+            cookie_header=hdr,
+            sapisid=sapisid,
+            account_label=label,
+            session_state="saved",
+            user_agent=user_agent,
+        )
 
     @classmethod
     def load_saved(cls) -> "InnerTubeAuthClient | None":
@@ -574,7 +873,16 @@ class InnerTubeAuthClient:
                             sapisid=str(data["sapisid"]),
                             account_label=str(data.get("account_label") or "Google / YouTube"),
                             session_state="saved",
+                            user_agent=str(data.get("user_agent") or ""),
                         )
+                        if data.get("visitor_data"):
+                            client._visitor_data = str(data["visitor_data"])
+                        if data.get("session_index") is not None and str(data.get("session_index")) != "":
+                            client._session_index = str(data["session_index"])
+                        if data.get("delegated_session_id"):
+                            client._delegated_session_id = str(data["delegated_session_id"])
+                        if data.get("user_session_id"):
+                            client._user_session_id = str(data["user_session_id"])
                         cls._SESSION_CACHE[cache_key] = (mtime_ns, client)
                         client.sync_from_cookies_txt()
                         return client
@@ -634,14 +942,15 @@ class InnerTubeAuthClient:
                 error_logger.log_auth_issue("Failed reading cookies.txt during sync", exc=exc)
                 return []
             now_ts = int(time.time())
-            preferred: dict[str, tuple[str, str]] = {}
+            yt_preferred: dict[str, str] = {}
+            google_fallback: dict[str, str] = {}
             for c in cookies:
-                dom = str(c.get("domain") or "").lower()
-                if "youtube.com" not in dom and "google.com" not in dom:
+                fam = _normalize_cookie_domain_family(str(c.get("domain") or ""))
+                if not fam:
                     continue
                 name = str(c.get("name") or "").strip()
                 val = str(c.get("value") or "").strip()
-                if not name or name not in AUTH_COOKIE_NAMES or not val or val.lower() == "deleted":
+                if not name or name not in AUTH_COOKIE_NAMES or name in _GOOGLE_ONLY_COOKIE_NAMES or not val or val.lower() == "deleted":
                     continue
                 try:
                     exp = int(float(c.get("expires") or 0))
@@ -649,13 +958,22 @@ class InnerTubeAuthClient:
                     exp = 0
                 if exp > 0 and exp < now_ts:
                     continue
-                prev = preferred.get(name)
-                if prev is None or ("youtube.com" in dom and "youtube.com" not in prev[0]):
-                    preferred[name] = (dom, val)
+                if fam == "youtube":
+                    yt_preferred[name] = val
+                elif fam == "google":
+                    google_fallback[name] = val
+
+            # If cookies.txt contains any YouTube-domain auth cookies, never pull .google.com cookies
+            # into YouTube's Cookie header (prevents .google.com SID/HSID/SIDCC collisions).
+            preferred = yt_preferred if yt_preferred else google_fallback
 
             by_name = _parse_cookie_header(self.cookie_header)
+            # Strip any previously leaked Google-only cookies from cookie_header if present
+            for gname in list(by_name.keys()):
+                if gname in _GOOGLE_ONLY_COOKIE_NAMES:
+                    by_name.pop(gname, None)
             changed: list[str] = []
-            for name, (_dom, val) in preferred.items():
+            for name, val in preferred.items():
                 if by_name.get(name) != val:
                     by_name[name] = val
                     changed.append(name)
@@ -680,12 +998,22 @@ class InnerTubeAuthClient:
         with _SESSION_LOCK:
             if label:
                 self.account_label = label
+            data_obj: dict[str, Any] = {
+                "account_label": self.account_label,
+                "sapisid": self.sapisid,
+                "cookie_header": self.cookie_header,
+                "user_agent": self.user_agent,
+            }
+            if self._visitor_data:
+                data_obj["visitor_data"] = self._visitor_data
+            if self._session_index is not None:
+                data_obj["session_index"] = self._session_index
+            if self._delegated_session_id:
+                data_obj["delegated_session_id"] = self._delegated_session_id
+            if self._user_session_id:
+                data_obj["user_session_id"] = self._user_session_id
             payload = json.dumps(
-                {
-                    "account_label": self.account_label,
-                    "sapisid": self.sapisid,
-                    "cookie_header": self.cookie_header,
-                },
+                data_obj,
                 ensure_ascii=False,
                 indent=2,
             )
@@ -716,31 +1044,44 @@ class InnerTubeAuthClient:
     def _sapisid_hash(self, origin: str = "https://www.youtube.com") -> str:
         ts = int(time.time())
         by_name = _parse_cookie_header(self.cookie_header)
-        base_sid = by_name.get("SAPISID") or self.sapisid
+        base_sid = (
+            by_name.get("SAPISID")
+            or by_name.get("__Secure-3PAPISID")
+            or by_name.get("__Secure-1PAPISID")
+            or self.sapisid
+        )
+        uid = str(self._user_session_id or "").strip()
+        suffix = "_u" if uid else ""
         parts: list[str] = []
-        if base_sid:
-            digest = hashlib.sha1(f"{ts} {base_sid} {origin}".encode("utf-8")).hexdigest()
-            parts.append(f"SAPISIDHASH {ts}_{digest}")
-        s1 = by_name.get("__Secure-1PAPISID") or ""
-        if s1:
-            d1 = hashlib.sha1(f"{ts} {s1} {origin}".encode("utf-8")).hexdigest()
-            parts.append(f"SAPISID1PHASH {ts}_{d1}")
-        s3 = by_name.get("__Secure-3PAPISID") or ""
-        if s3:
-            d3 = hashlib.sha1(f"{ts} {s3} {origin}".encode("utf-8")).hexdigest()
-            parts.append(f"SAPISID3PHASH {ts}_{d3}")
+        for label, val in (
+            ("SAPISIDHASH", base_sid),
+            ("SAPISID1PHASH", by_name.get("__Secure-1PAPISID") or ""),
+            ("SAPISID3PHASH", by_name.get("__Secure-3PAPISID") or ""),
+        ):
+            if not val:
+                continue
+            raw_in = f"{uid} {ts} {val} {origin}" if uid else f"{ts} {val} {origin}"
+            digest = hashlib.sha1(raw_in.encode("utf-8")).hexdigest()
+            parts.append(f"{label} {ts}_{digest}{suffix}")
         return " ".join(parts)
 
     def get_auth_headers(self, origin: str = "https://www.youtube.com") -> dict[str, str]:
         with _SESSION_LOCK:
-            return {
-                "User-Agent": DEFAULT_UA,
+            hdrs = {
+                "User-Agent": self.user_agent or DEFAULT_UA,
                 "Origin": origin,
                 "X-Origin": origin,
-                "X-Goog-AuthUser": "0",
+                "Referer": origin.rstrip("/") + "/",
+                "X-Youtube-Bootstrap-Logged-In": "true",
+                "X-Goog-AuthUser": self._session_index if self._session_index is not None else "0",
                 "Authorization": self._sapisid_hash(origin),
                 "Cookie": self.cookie_header,
             }
+            if self._delegated_session_id:
+                hdrs["X-Goog-PageId"] = self._delegated_session_id
+            if self._visitor_data:
+                hdrs["X-Goog-Visitor-Id"] = self._visitor_data
+            return hdrs
 
     def update_cookies_from_response(self, resp: Any) -> list[str]:
         """Merge rotating cookies (SIDCC, __Secure-1PSIDCC, __Secure-3PSIDCC, etc.) from an HTTP response."""
@@ -795,26 +1136,40 @@ class InnerTubeAuthClient:
 
         changed: list[str] = []
         updated_meta: dict[str, tuple[str, int, bool, str]] = {}
+        login_info_wiped = False
         now_ts = int(time.time())
         with _SESSION_LOCK:
             by_name = _parse_cookie_header(self.cookie_header)
             for name, val, dom, exp, sec in incoming:
-                if not name or name not in AUTH_COOKIE_NAMES or not val or val.lower() == "deleted":
+                if not name:
+                    continue
+                dom_fam = _normalize_cookie_domain_family(dom)
+                if dom and not dom_fam:
+                    continue
+                if name == "LOGIN_INFO" and dom_fam != "google" and (not val or val.lower() == "deleted" or (exp > 0 and exp < now_ts)):
+                    login_info_wiped = True
+                    by_name.pop("LOGIN_INFO", None)
+                    continue
+                if name not in AUTH_COOKIE_NAMES or name in _GOOGLE_ONLY_COOKIE_NAMES or not val or val.lower() == "deleted":
                     continue
                 if exp > 0 and exp < now_ts:
                     continue
-                dom_low = dom.lstrip(".").lower()
-                if dom_low and not (
-                    dom_low == "youtube.com"
-                    or dom_low.endswith(".youtube.com")
-                    or dom_low == "google.com"
-                    or dom_low.endswith(".google.com")
-                ):
+                # InnerTube requests hit youtube.com / music.youtube.com; never pollute YouTube Cookie header with .google.com values.
+                if dom_fam == "google":
                     continue
                 if by_name.get(name) != val:
                     by_name[name] = val
                     changed.append(name)
                     updated_meta[name] = (dom or ".youtube.com", exp, sec, val)
+
+            if login_info_wiped:
+                self.cookie_header = _serialize_cookie_header(by_name)
+                was_expired = self.session_state == "expired"
+                self.session_state = "expired"
+                if INNERTUBE_SESSION_FILE.is_file():
+                    self.save_session()
+                if not was_expired:
+                    error_logger.log_auth_issue("Server wiped LOGIN_INFO cookie", "source=http")
 
             if not changed:
                 return []
@@ -830,14 +1185,17 @@ class InnerTubeAuthClient:
             if COOKIES_TXT_FILE.is_file():
                 try:
                     existing_list = load_cookies_txt_as_list(COOKIES_TXT_FILE)
-                    by_idx: dict[str, list[int]] = {}
+                    by_idx: dict[tuple[str, str], list[int]] = {}
                     for i, c in enumerate(existing_list):
-                        by_idx.setdefault(str(c.get("name") or ""), []).append(i)
+                        fam = _normalize_cookie_domain_family(str(c.get("domain") or "")) or "youtube"
+                        by_idx.setdefault((str(c.get("name") or ""), fam), []).append(i)
                     fallback_exp = int(time.time()) + 30 * 86400
                     for cname, (cdom, cexp, csec, cval) in updated_meta.items():
                         exp_use = cexp if cexp > 0 else fallback_exp
-                        if cname in by_idx:
-                            for idx in by_idx[cname]:
+                        target_fam = _normalize_cookie_domain_family(cdom) or "youtube"
+                        key = (cname, target_fam)
+                        if key in by_idx:
+                            for idx in by_idx[key]:
                                 existing_list[idx]["value"] = cval
                                 if cexp > 0:
                                     existing_list[idx]["expires"] = cexp
@@ -869,34 +1227,69 @@ class InnerTubeAuthClient:
 
         return changed
 
-    def _ensure_ytcfg(self) -> None:
-        if self._api_key:
-            return
+    def _ensure_ytcfg(self, force: bool = False) -> None:
+        if not force and self._api_key:
+            if self._ytcfg_fetched_at <= 0.0 or (time.monotonic() - self._ytcfg_fetched_at) < 21600.0:
+                return
+        clean_hdr = _serialize_cookie_header(_parse_cookie_header(self.cookie_header))
         resp = requests.get(
             "https://www.youtube.com/",
             headers={
-                "User-Agent": DEFAULT_UA,
-                "Cookie": self.cookie_header,
+                "User-Agent": self.user_agent or DEFAULT_UA,
+                "Cookie": clean_hdr,
+                "Accept": "text/html",
                 "Accept-Language": "en-US,en;q=0.9",
             },
             timeout=15,
         )
         self.update_cookies_from_response(resp)
+        resp_url = str(getattr(resp, "url", "") or "").lower()
+        if "accounts.google." in resp_url:
+            self.session_state = "expired"
+            error_logger.log_auth_issue("Homepage bootstrap redirected to sign-in", "state=expired")
+            raise SessionExpiredError("Google/YouTube session expired.")
         resp.raise_for_status()
         html = resp.text
-        m_key = re.search(r'"INNERTUBE_API_KEY":"([^"]+)"', html)
-        m_ver = re.search(r'"INNERTUBE_CLIENT_VERSION":"([^"]+)"', html)
-        m_vis = re.search(r'"VISITOR_DATA":"([^"]+)"', html)
+        m_key = re.search(r'"INNERTUBE_API_KEY"\s*:\s*"([^"]+)"', html)
+        m_ver = re.search(r'"(?:INNERTUBE_CONTEXT_CLIENT_VERSION|INNERTUBE_CLIENT_VERSION)"\s*:\s*"([^"]+)"', html)
+        m_cname = re.search(r'"INNERTUBE_CONTEXT_CLIENT_NAME"\s*:\s*"?(\d+)"?', html)
+        m_vis = re.search(r'"VISITOR_DATA"\s*:\s*"([^"]+)"', html)
+        m_sidx = re.search(r'"(?:SESSION_INDEX|sessionIndex)"\s*:\s*"?(\d+)"?', html)
+        m_del = re.search(r'"(?:DELEGATED_SESSION_ID|delegatedSessionId)"\s*:\s*"([^"]*)"', html)
+        m_uid = re.search(r'"USER_SESSION_ID"\s*:\s*"([^"]*)"', html)
+        meta_changed = False
         if m_key:
             self._api_key = m_key.group(1)
         if m_ver:
             self._client_version = m_ver.group(1)
-        if m_vis:
+        if m_cname:
+            self._client_name = m_cname.group(1)
+        if m_vis and m_vis.group(1) != self._visitor_data:
             self._visitor_data = m_vis.group(1)
+            meta_changed = True
+        if m_sidx and m_sidx.group(1) != self._session_index:
+            self._session_index = m_sidx.group(1)
+            meta_changed = True
+        if m_del:
+            del_val = m_del.group(1) or None
+            if del_val != self._delegated_session_id:
+                self._delegated_session_id = del_val
+                meta_changed = True
+        if m_uid:
+            uid_val = m_uid.group(1) or None
+            if uid_val != self._user_session_id:
+                self._user_session_id = uid_val
+                meta_changed = True
+        self._ytcfg_fetched_at = time.monotonic()
+        if meta_changed and INNERTUBE_SESSION_FILE.is_file():
+            try:
+                self.save_session()
+            except Exception:
+                pass
         if not self._api_key:
             raise RuntimeError("Could not obtain YouTube InnerTube API key.")
 
-    def _post(self, endpoint: str, body: dict[str, Any]) -> dict[str, Any]:
+    def _post(self, endpoint: str, body: dict[str, Any], _retried_ytcfg: bool = False) -> dict[str, Any]:
         self._ensure_ytcfg()
         origin = "https://www.youtube.com"
         payload = {
@@ -912,10 +1305,10 @@ class InnerTubeAuthClient:
         }
         headers = {
             "Content-Type": "application/json",
+            "X-Youtube-Client-Name": self._client_name or "1",
+            "X-Youtube-Client-Version": self._client_version,
             **self.get_auth_headers(origin),
         }
-        if self._visitor_data:
-            headers["X-Goog-Visitor-Id"] = self._visitor_data
         resp = requests.post(
             f"https://www.youtube.com/youtubei/v1/{endpoint}?key={self._api_key}",
             headers=headers,
@@ -925,6 +1318,14 @@ class InnerTubeAuthClient:
         status = int(getattr(resp, "status_code", 200) or 200)
         if status < 400:
             self.update_cookies_from_response(resp)
+        if status == 403 and not _retried_ytcfg:
+            try:
+                self._ensure_ytcfg(force=True)
+                return self._post(endpoint, body, _retried_ytcfg=True)
+            except SessionExpiredError:
+                raise
+            except Exception:
+                pass
         if status in (401, 403):
             self.session_state = "expired"
             error_logger.log_auth_issue("InnerTube request unauthorized", f"endpoint={endpoint}, status={status}")
@@ -933,8 +1334,10 @@ class InnerTubeAuthClient:
         data = resp.json()
         li = _response_logged_in_state(data)
         if li is False:
+            was_expired = self.session_state == "expired"
             self.session_state = "expired"
-            error_logger.log_auth_issue("InnerTube response marked guest", f"endpoint={endpoint}, logged_in=False")
+            if not was_expired:
+                error_logger.log_auth_issue("InnerTube response marked guest", f"endpoint={endpoint}, logged_in=False")
         elif li is True and self.session_state == "saved":
             self.session_state = "verified"
         return data
@@ -955,6 +1358,8 @@ class InnerTubeAuthClient:
         }
         headers = {
             "Content-Type": "application/json",
+            "X-Youtube-Client-Name": self._client_name or "1",
+            "X-Youtube-Client-Version": self._client_version,
             **self.get_auth_headers(origin),
         }
         url = "https://www.youtube.com/youtubei/v1/account/account_menu"
@@ -996,7 +1401,7 @@ class InnerTubeAuthClient:
             "context": {
                 "client": {
                     "clientName": "WEB_REMIX",
-                    "clientVersion": "1.20241127.01.00",
+                    "clientVersion": "1.20260707.12.00",
                     "hl": "en",
                 }
             },
@@ -1004,6 +1409,8 @@ class InnerTubeAuthClient:
         }
         headers = {
             "Content-Type": "application/json",
+            "X-Youtube-Client-Name": "67",
+            "X-Youtube-Client-Version": "1.20260707.12.00",
             **self.get_auth_headers(origin),
         }
         status = 200

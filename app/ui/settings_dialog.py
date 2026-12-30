@@ -172,7 +172,32 @@ class SettingsDialog(wx.Dialog):
         apply_theme(self)
         self.CentreOnParent()
 
+        ok_btn.SetDefault()
+        self.SetAffirmativeId(wx.ID_OK)
+        self.SetEscapeId(wx.ID_CANCEL)
+        self.Bind(wx.EVT_CHAR_HOOK, self._on_dialog_char_hook)
         ok_btn.Bind(wx.EVT_BUTTON, self._on_save)
+
+    def _on_dialog_char_hook(self, event: wx.KeyEvent) -> None:
+        code = event.GetKeyCode()
+        mods = event.GetModifiers()
+        if code == wx.WXK_ESCAPE and mods == 0:
+            if self.IsModal():
+                self.EndModal(wx.ID_CANCEL)
+            else:
+                self.Close()
+            return
+        if code in (wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER) and mods == 0:
+            focused = self.FindFocus()
+            if isinstance(focused, wx.Button):
+                event.Skip()
+                return
+            if isinstance(focused, wx.TextCtrl) and focused.HasFlag(wx.TE_MULTILINE):
+                event.Skip()
+                return
+            self._on_save(None)
+            return
+        event.Skip()
 
     # ------------------------------------------------------------------
     # Tab 1: General & Language
@@ -1622,7 +1647,7 @@ class SettingsDialog(wx.Dialog):
     # Save
     # ------------------------------------------------------------------
 
-    def _on_save(self, _event: wx.CommandEvent) -> None:
+    def _on_save(self, _event: wx.CommandEvent | None = None) -> None:
         old_lang = self.config.get("language", default="system")
         sel_lang_idx = self.lang_choice.GetSelection()
         if 0 <= sel_lang_idx < len(self._lang_choices):

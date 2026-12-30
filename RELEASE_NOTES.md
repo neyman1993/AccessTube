@@ -1,4 +1,9 @@
 [lang:ru]
+### Что нового в версии 2.3.6 (**AccessTube**):
+- **Исправлена проблема с выходом из Google-аккаунта** — теперь вход сохраняется стабильно и больше не слетает ежедневно
+- **Удобное управление в Настройках** — нажатие **`Enter`** сохраняет настройки (ОК), а **`Escape`** закрывает окно без сохранения (Отмена)
+- **Папка с названием плейлиста при скачивании по ссылке** — при вставке ссылки на плейлист загруженные файлы теперь складываются в папку с его реальным названием, а не со ссылкой
+
 ### Что нового в версии 2.3.5 (**AccessTube**):
 - **Единое ограничение «Количество элементов на страницу» для всех списков и каналов**:
   - Устранено ограничение ровно в `120` видео при входе в **Видео канала** и **Поиск внутри канала** (когда в настройках выбрано **Неограниченно (все)**, а также расширены лимиты для постов сообщества, общих списков, поиска, трансляций и разделов YouTube Music)
@@ -109,6 +114,11 @@
 - **Умные загрузки и опции истории**: автоматический пропуск уже скачанных видео (`download_archive`), а также выключенные по умолчанию опции вшивания обложки/тегов и синхронизации истории просмотров с YouTube
 
 [lang:tr]
+### Sürüm 2.3.6 yenilikleri (**AccessTube**):
+- **Google hesabından günlük çıkış sorunu düzeltildi** — oturum artık kararlı biçimde korunuyor
+- **Ayarlar penceresinde hızlı onay/iptal** — **`Enter`** ayarları kaydeder (Tamam), **`Escape`** kaydetmeden kapatır (İptal)
+- **Bağlantıdan oynatma listesi indirirken gerçek klasör adı** — indirilen dosyalar bağlantı adresi yerine oynatma listesinin kendi adını taşıyan klasöre kaydedilir
+
 ### Sürüm 2.3.5 yenilikleri (**AccessTube**):
 - **Tüm Listeler, Kanal Sekmeleri ve Abonelikler İçin Tek Sayfa Limiti («Sayfa başına öğe sayısı»)**:
   - **Kanal Videoları** ve **Kanal İçi Arama** açıldığında **Sınırsız (tümü)** seçiliyken `120` öğede takılma sorunu giderildi; ayrıca topluluk gönderileri, arama, canlı yayınlar, oynatma listeleri ve YouTube Music bölümleri için yapay sınırlar kaldırıldı / genişletildi
@@ -219,6 +229,11 @@
 - **İndirme Arşivi, Kapak/Etiket ve Geçmiş Eşitleme**: indirilenleri atlama ve varsayılan kapalı etiket/kapak gömme ile YouTube izleme geçmişi eşitleme seçenekleri
 
 [lang:en]
+### What's new in v2.3.6 (**AccessTube**):
+- **Fixed daily Google account sign-out** — sessions now stay signed in reliably without expiring every day
+- **Faster Settings keyboard control** — pressing **`Enter`** saves Settings (OK) and **`Escape`** cancels without tabbing to the button
+- **Playlist title folder when downloading by link** — pasting a playlist URL now creates the download folder using the actual playlist name instead of the raw URL
+
 ### What's new in v2.3.5 (**AccessTube**):
 - **Unified «Items per page» Setting Across All Lists, Channels & Feeds**:
   - Fixed the `120`-item ceiling when opening **Channel Videos** and **Search Inside Channel** with **Unlimited (all)** selected in Settings, and lifted low unlimited caps across channel posts, search, playlists, live streams, related videos, and YouTube Music browse sections
@@ -329,6 +344,11 @@
 - **Download Archive Skip & Opt-In Tags / History Sync**: skips already-downloaded videos, plus off-by-default metadata/cover embedding and YouTube Watch History sync
 
 [lang:az]
+### 2.3.6 versiyasındakı yeniliklər (**AccessTube**):
+- **Google hesabından gündəlik çıxış problemi aradan qaldırıldı** — hesab artıq sabit saxlanılır və hər gün yenidən giriş tələb etmir
+- **Tənzimləmələrdə sürətli təsdiq/ləğv** — **`Enter`** tənzimləmələri yadda saxlayır (OK), **`Escape`** isə pəncərəni ləğv edərək bağlayır
+- **Linklə pleylist yüklənərkən əsl qovluq adı** — pleylist linki daxil edildikdə fayllar link yerinə pleylistin öz adına uyğun qovluğa yüklənir
+
 ### 2.3.5 versiyasındakı yeniliklər (**AccessTube**):
 - **Bütün Siyahılar, Kanal Bölmələri və Abunəliklər Üçün Vahid Səhifə Limiti («Səhifə üzrə element sayı»)**:
   - Tənzimləmələrdə **Limitsiz (hamısı)** seçildikdə **Kanal Videoları** və **Kanal Daxilində Axtarış** bölmələrinin `120` videoda dayanması aradan qaldırıldı; həmçinin icma paylaşımları, axtarış, canlı yayımlar, pleylistlər və YouTube Music bölmələri üçün aşağı limitlər qaldırıldı

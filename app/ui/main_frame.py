@@ -2169,6 +2169,8 @@ class MainFrame(wx.Frame):
 
     def _get_ytm_auth_client(self) -> Any:
         try:
+            if self.auth.get_google_session_state() == "expired":
+                return None
             if self.auth.is_google_signed_in():
                 return self.auth._get_innertube()
         except Exception:
@@ -2222,7 +2224,13 @@ class MainFrame(wx.Frame):
 
         def _worker() -> None:
             try:
+                if self._is_ytm_personal_source(src) and self.auth.get_google_session_state() == "expired":
+                    self.auth.verify_google_session(allow_silent_refresh=True)
                 items, has_more = self._fetch_source_page(src, start=1, limit=limit)
+                if not items and self._is_ytm_personal_source(src):
+                    if self.auth.can_attempt_silent_refresh() and self.auth.try_silent_refresh():
+                        self.auth.verify_google_session(allow_silent_refresh=False)
+                        items, has_more = self._fetch_source_page(src, start=1, limit=limit)
                 if not items and self._is_ytm_personal_source(src):
                     wx.CallAfter(self._on_ytm_library_empty, src)
                     return

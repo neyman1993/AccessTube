@@ -4,7 +4,10 @@ import csv
 import json
 import re
 import shutil
+import threading
+import time
 import xml.etree.ElementTree as ET
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from pathlib import Path
@@ -15,10 +18,13 @@ import requests
 from app.config import ConfigManager
 from app.error_logger import error_logger
 from app.innertube_client import (
+    BROWSER_PROFILE_DIR,
     COOKIES_TXT_FILE,
     InnerTubeAuthClient,
+    SessionExpiredError,
     import_cookies_from_installed_browser,
     interactive_browser_login,
+    refresh_browser_profile_session,
 )
 from app.paths import APP_DIR, DATA_DIR, ensure_portable_dirs
 from app.youtube_service import VideoItem, slice_paged_items
@@ -63,6 +69,8 @@ class AuthAndSubscriptionsService:
         self.bookmarks: list[dict[str, Any]] = []
         self.search_history: list[str] = []
         self._oauth_state: str = "disconnected"
+        self._silent_refresh_lock = threading.Lock()
+        self._last_silent_refresh_ts: float = 0.0
         self.load_subscriptions()
         self.load_favorites()
         self.load_watch_history()
@@ -609,6 +617,30 @@ class AuthAndSubscriptionsService:
     def _get_innertube(self) -> InnerTubeAuthClient | None:
         return InnerTubeAuthClient.load_saved()
 
+    def _call_innertube(self, fn: Callable[[InnerTubeAuthClient], Any]) -> Any:
+        it = self._get_innertube()
+        if not (it and it.is_valid()):
+            raise RuntimeError("NO_INNERTUBE")
+        try:
+            if getattr(it, "session_state", "") == "expired" and self.can_attempt_silent_refresh():
+                if self.try_silent_refresh():
+                    refreshed = self._get_innertube()
+                    if refreshed and refreshed.is_valid():
+                        it = refreshed
+            res = fn(it)
+            if getattr(it, "session_state", "") == "expired" and self.can_attempt_silent_refresh():
+                if self.try_silent_refresh():
+                    it2 = self._get_innertube()
+                    if it2 and it2.is_valid():
+                        return fn(it2)
+            return res
+        except SessionExpiredError:
+            if self.can_attempt_silent_refresh() and self.try_silent_refresh():
+                it2 = self._get_innertube()
+                if it2 and it2.is_valid():
+                    return fn(it2)
+            raise
+
     def _get_oauth_credentials(self) -> Any | None:
         if not GOOGLE_TOKEN_FILE.is_file():
             return None
@@ -651,11 +683,59 @@ class AuthAndSubscriptionsService:
             return self._oauth_state if self._oauth_state in ("verified", "expired") else "saved"
         return "disconnected"
 
-    def verify_google_session(self) -> str:
-        """Perform one lightweight session verification check and update cached session state."""
+    def can_attempt_silent_refresh(self) -> bool:
+        """Return True if persistent browser profile or Firefox session auto-refresh can run."""
+        if not bool(self.config.get("account", "use_cookies", default=False)):
+            return False
+        if self._last_silent_refresh_ts > 0 and (time.monotonic() - self._last_silent_refresh_ts) < 60.0:
+            return False
+        auth_source = str(self.config.get("account", "auth_source", default="") or "").strip().lower()
+        if auth_source == "firefox":
+            return True
+        return (BROWSER_PROFILE_DIR / "Local State").is_file() or (BROWSER_PROFILE_DIR / "Default").is_dir()
+
+    def try_silent_refresh(self, force: bool = False) -> bool:
+        """Silently renew expired YouTube cookies from persistent browser profile or Firefox."""
+        if not bool(self.config.get("account", "use_cookies", default=False)):
+            return False
+        with self._silent_refresh_lock:
+            now = time.monotonic()
+            if not force and self._last_silent_refresh_ts > 0 and (now - self._last_silent_refresh_ts) < 60.0:
+                return False
+            self._last_silent_refresh_ts = now
+            auth_source = str(self.config.get("account", "auth_source", default="") or "").strip().lower()
+            if auth_source == "firefox":
+                saved_ff = str(self.config.get("account", "firefox_profile_dir", default="") or "").strip() or None
+                try:
+                    import_cookies_from_installed_browser("firefox", profile=saved_ff)
+                    error_logger.log_auth_issue("Silent Firefox cookie re-import succeeded")
+                    return True
+                except Exception as exc:
+                    error_logger.log_auth_issue("Silent Firefox cookie re-import failed", exc=exc)
+                    return False
+
+            if (BROWSER_PROFILE_DIR / "Local State").is_file() or (BROWSER_PROFILE_DIR / "Default").is_dir():
+                saved_exe = str(self.config.get("account", "login_browser_exe", default="") or "").strip() or None
+                try:
+                    ok = bool(refresh_browser_profile_session(browser_exe=saved_exe))
+                    error_logger.log_auth_issue("Silent browser profile refresh completed", f"ok={ok}")
+                    return ok
+                except Exception as exc:
+                    error_logger.log_auth_issue("Silent browser profile refresh crashed", exc=exc)
+                    return False
+            return False
+
+    def verify_google_session(self, allow_silent_refresh: bool = True) -> str:
+        """Perform one lightweight session verification check and auto-renew expired cookies when possible."""
         it = self._get_innertube()
         if it and it.is_valid():
-            return it.verify_session()
+            st = it.verify_session()
+            if st == "expired" and allow_silent_refresh and self.try_silent_refresh():
+                it2 = self._get_innertube()
+                if it2 and it2.is_valid():
+                    st = it2.verify_session()
+                    error_logger.log_auth_issue("Silent session refresh post-verify result", f"state={st}")
+            return st
         if GOOGLE_TOKEN_FILE.is_file():
             try:
                 creds = self._get_oauth_credentials()
@@ -704,6 +784,9 @@ class AuthAndSubscriptionsService:
         _cookies, label = interactive_browser_login(browser_exe=browser_exe)
         self.config.set("account", "use_cookies", True)
         self.config.set("account", "cookies_file", "data/cookies.txt")
+        self.config.set("account", "auth_source", "browser")
+        if browser_exe:
+            self.config.set("account", "login_browser_exe", str(browser_exe))
         it = self._get_innertube()
         if it and it.is_valid():
             it.session_state = "verified"
@@ -719,6 +802,7 @@ class AuthAndSubscriptionsService:
         label = import_cookies_from_installed_browser(browser_name, profile=chosen)
         self.config.set("account", "use_cookies", True)
         self.config.set("account", "cookies_file", "data/cookies.txt")
+        self.config.set("account", "auth_source", browser_name.lower())
         it = self._get_innertube()
         if it and it.is_valid():
             it.session_state = "verified"
@@ -755,7 +839,7 @@ class AuthAndSubscriptionsService:
     def sync_google_subscriptions(self) -> list[SubscribedChannel]:
         it = self._get_innertube()
         if it and it.is_valid():
-            raw = it.fetch_subscribed_channels()
+            raw = self._call_innertube(lambda c: c.fetch_subscribed_channels())
             synced: list[SubscribedChannel] = []
             for item in raw:
                 ch = SubscribedChannel(
@@ -795,12 +879,26 @@ class AuthAndSubscriptionsService:
         # If signed in via InnerTube, fetch live personalized subscriptions feed first!
         it = self._get_innertube()
         if it and it.is_valid():
-            try:
-                live = it.fetch_subscriptions_feed(limit=50)
-                if live:
-                    return live
-            except Exception:
-                pass
+            if getattr(it, "session_state", "") == "expired" and self.can_attempt_silent_refresh():
+                if self.try_silent_refresh():
+                    it = self._get_innertube()
+            if it and it.is_valid() and getattr(it, "session_state", "") != "expired":
+                try:
+                    live = it.fetch_subscriptions_feed(limit=50)
+                    if live:
+                        return live
+                except SessionExpiredError:
+                    if self.try_silent_refresh():
+                        it2 = self._get_innertube()
+                        if it2 and it2.is_valid():
+                            try:
+                                live = it2.fetch_subscriptions_feed(limit=50)
+                                if live:
+                                    return live
+                            except Exception:
+                                pass
+                except Exception:
+                    pass
 
         channels = self.get_subscriptions()
         if not channels:
@@ -865,7 +963,7 @@ class AuthAndSubscriptionsService:
     def fetch_google_playlists(self) -> list[VideoItem]:
         it = self._get_innertube()
         if it and it.is_valid():
-            return it.fetch_playlists()
+            return self._call_innertube(lambda c: c.fetch_playlists())
 
         yt = self._build_youtube_api()
         resp = yt.playlists().list(part="snippet,contentDetails", mine=True, maxResults=50).execute()
@@ -893,7 +991,7 @@ class AuthAndSubscriptionsService:
     def fetch_google_liked_videos(self, max_results: int = 30) -> list[VideoItem]:
         it = self._get_innertube()
         if it and it.is_valid():
-            return it.fetch_liked_videos(limit=max_results)
+            return self._call_innertube(lambda c: c.fetch_liked_videos(limit=max_results))
 
         yt = self._build_youtube_api()
         resp = yt.videos().list(part="snippet,contentDetails", myRating="like", maxResults=max_results).execute()
@@ -925,7 +1023,9 @@ class AuthAndSubscriptionsService:
     ) -> tuple[list[VideoItem], bool]:
         it = self._get_innertube()
         if it and it.is_valid():
-            return it.fetch_playlist_videos_paged(playlist_id_or_url, start=start, limit=limit)
+            return self._call_innertube(
+                lambda c: c.fetch_playlist_videos_paged(playlist_id_or_url, start=start, limit=limit)
+            )
         return [], False
 
     def fetch_playlist_videos(self, playlist_id_or_url: str, limit: int = 200) -> list[VideoItem]:
@@ -938,7 +1038,7 @@ class AuthAndSubscriptionsService:
             raise ValueError(f"Unsupported rating: {rating}")
         it = self._get_innertube()
         if it and it.is_valid():
-            it.rate_video(video_id, rating)
+            self._call_innertube(lambda c: c.rate_video(video_id, rating))
             return
         yt = self._build_youtube_api()
         yt.videos().rate(id=video_id, rating=rating).execute()
@@ -1001,13 +1101,13 @@ class AuthAndSubscriptionsService:
     def fetch_subscriptions_feed_paged(self, start: int = 1, limit: int = 50) -> tuple[list[VideoItem], bool]:
         it = self._get_innertube()
         if it and it.is_valid():
-            return it.fetch_subscriptions_feed_paged(start=start, limit=limit)
+            return self._call_innertube(lambda c: c.fetch_subscriptions_feed_paged(start=start, limit=limit))
         return [], False
 
     def fetch_google_history_paged(self, start: int = 1, limit: int = 50) -> tuple[list[VideoItem], bool]:
         it = self._get_innertube()
         if it and it.is_valid():
-            return it.fetch_history_paged(start=start, limit=limit)
+            return self._call_innertube(lambda c: c.fetch_history_paged(start=start, limit=limit))
         return [], False
 
     def rename_online_playlist(self, playlist_id: str, new_title: str) -> None:
@@ -1075,7 +1175,7 @@ class AuthAndSubscriptionsService:
     def fetch_notifications(self, limit: int = 50) -> list[VideoItem]:
         it = self._get_innertube()
         if it and it.is_valid():
-            return it.fetch_notifications(limit=limit)
+            return self._call_innertube(lambda c: c.fetch_notifications(limit=limit))
         return []
 
     def set_channel_notification_preference(self, channel_id: str, mode: str) -> bool:
@@ -1087,7 +1187,7 @@ class AuthAndSubscriptionsService:
     def fetch_google_home_paged(self, start: int = 1, limit: int = 50) -> tuple[list[VideoItem], bool]:
         it = self._get_innertube()
         if it and it.is_valid():
-            return it.fetch_home_feed_paged(start=start, limit=limit)
+            return self._call_innertube(lambda c: c.fetch_home_feed_paged(start=start, limit=limit))
         return [], False
 
     def set_online_playlist_privacy(self, playlist_id: str, privacy_status: str) -> None:

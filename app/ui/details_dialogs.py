@@ -1161,13 +1161,28 @@ class DownloadManager:
 
         def _expand() -> None:
             try:
+                resolved_title = ""
                 if is_channel:
                     items = self.yt.fetch_channel_videos(collection_url, limit=200)
+                    if items and items[0].channel:
+                        resolved_title = str(items[0].channel).strip()
                 else:
-                    items = self.yt.fetch_url_items(collection_url, limit=200)
+                    with_title_fn = getattr(self.yt, "fetch_url_items_with_title", None)
+                    if callable(with_title_fn):
+                        items, resolved_title = with_title_fn(collection_url, limit=200)
+                    else:
+                        items = self.yt.fetch_url_items(collection_url, limit=200)
                 if not items:
                     raise RuntimeError("No videos found.")
                 videos = [it for it in items if it.item_type == "video"]
+                folder_title = (collection_title or "").strip()
+                if not folder_title or folder_title.lower().startswith(("http://", "https://")):
+                    if resolved_title and not resolved_title.lower().startswith(("http://", "https://")):
+                        folder_title = resolved_title
+                    elif is_channel and videos and videos[0].channel:
+                        folder_title = str(videos[0].channel).strip()
+                    else:
+                        folder_title = "Channel" if is_channel else "Playlist"
                 num_mode = (
                     str(self.yt.config.get("download", "playlist_numbering", default="none") or "none")
                     if not is_channel
@@ -1181,7 +1196,7 @@ class DownloadManager:
                         it.url,
                         mode,
                         allow_playlist=False,
-                        subfolder=collection_title,
+                        subfolder=folder_title,
                         filename_prefix=prefix,
                     )
                 speaker.say(_("batch.queued_count", count=total), category="downloads")
