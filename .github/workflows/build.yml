@@ -109,10 +109,12 @@ jobs:
           architecture: "x86"
 
       - name: Install Python dependencies (x86)
+        shell: pwsh
         run: |
           python -m pip install --upgrade pip
-          pip install "wxPython==4.3.2" "cryptography<49"
-          pip install -r requirements.txt pytest
+          @('wxPython==4.3.2', 'cryptography<49', 'numpy<2.6', 'inflate64<1.1') | Set-Content -Path _x86_constraints.txt -Encoding ascii
+          pip install -c _x86_constraints.txt "wxPython==4.3.2" -r requirements.txt pytest
+          Remove-Item _x86_constraints.txt -Force
 
       - name: Download portable binaries (x86)
         shell: pwsh
